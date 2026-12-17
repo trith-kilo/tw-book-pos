@@ -885,13 +885,13 @@
     };
 
     let demoProducts = { ...defaultProducts };
-    let salesRecords = JSON.parse(localStorage.getItem('twBookPosSalesV1') || '[]');
+    let salesRecords = []; try { salesRecords = JSON.parse(localStorage.getItem('twBookPosSalesV1') || '[]'); if(!Array.isArray(salesRecords)) salesRecords=[]; } catch(_) { salesRecords=[]; }
 
     try {
       const savedCatalog = JSON.parse(localStorage.getItem('twBookPosCatalogV1') || '{}');
       for (const [code, item] of Object.entries(savedCatalog)) {
-        if (item && typeof item.title === 'string' && Number.isFinite(item.price) && Number.isFinite(item.stock)) {
-          demoProducts[code] = { ...(defaultProducts[code]||{}), ...item, id: code, cover: (item.cover && item.cover.startsWith('data:')) ? item.cover : ((defaultProducts[code]||{}).cover || item.cover) };
+        if (item && typeof item.title === 'string' && Number.isFinite(item.price) && item.price>=0 && Number.isFinite(item.stock) && item.stock>=0) {
+          demoProducts[code] = { ...(defaultProducts[code]||{}), ...item, id: code, cover: (item.cover && /^(data:image\/|https?:\/\/)/.test(item.cover)) ? item.cover : ((defaultProducts[code]||{}).cover || undefined) };
         }
       }
     } catch (_) {}
@@ -1094,7 +1094,7 @@
 
       const q = (document.getElementById('productSearch').value || '').trim().toLowerCase();
       const shown = keys.filter(k => !q || k.toLowerCase().includes(q) || demoProducts[k].title.toLowerCase().includes(q));
-      if (!shown.length) tbody.innerHTML = '<tr><td colspan="7" style="text-align:center">查無商品，可用下方表單新增</td></tr>';
+      if (!shown.length) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center">查無商品，可用下方表單新增</td></tr>';
       shown.forEach(key => {
         const product = demoProducts[key];
         if (!product) return;
@@ -1241,7 +1241,7 @@
       const rows=Object.values(byDate).sort((a,b)=>b.date.localeCompare(a.date));
       if(!rows.length){salesBody.innerHTML='<tr><td colspan="3" style="text-align:center">尚無銷售紀錄。請先到櫃檯介面結帳，紀錄會自動出現在這裡；CSV 匯出仍可下載商品清單。</td></tr>';return;}
       rows.forEach(record=>{const tr=document.createElement('tr');
-        tr.innerHTML='<td>'+escapeHtml(record.date)+'</td><td>'+record.count+'</td><td>'+record.total.toLocaleString()+'元</td>';
+        tr.innerHTML='<td>'+escapeHtml(record.date)+'</td><td>'+record.count+'</td><td>'+(Number(record.total)||0).toLocaleString()+'元</td>';
         tr.title='點看明細'; tr.addEventListener('click',()=>showSalesDetails(record)); salesBody.appendChild(tr);});
     }
 
@@ -1286,7 +1286,7 @@
 
       for (const [code, product] of Object.entries(demoProducts).sort((a, b) => {
         const typeOrder = { book: 1, magazine: 2, product: 3, other: 4 };
-        return (typeOrder[demoProducts[a]?.type || 'other'] || 99) - (typeOrder[demoProducts[b]?.type || 'other'] || 99);
+        return (typeOrder[a[1]?.type || 'other'] || 99) - (typeOrder[b[1]?.type || 'other'] || 99);
       })) {
         if (product) {
           rows.push([code, escapeHtml(product.title), product.price, product.stock, product.type].join(','));
@@ -1303,7 +1303,7 @@
     }
 
     function exportSalesCSV() {
-      const records = JSON.parse(localStorage.getItem('twBookPosSalesV1') || '[]');
+      let records = []; try { records = JSON.parse(localStorage.getItem('twBookPosSalesV1') || '[]'); if(!Array.isArray(records)) records=[]; } catch(_) { records=[]; }
       const rows = [];
 
       rows.push(['日期', '筆數', '總額', '付款方式'].join(','));
@@ -1311,7 +1311,7 @@
       for (const record of records) {
         const payment = record.payment || '';
         const itemsStr = record.items ? record.items.length : 0;
-        rows.push([record.date, itemsStr, record.total.toLocaleString(), payment].join(','));
+        rows.push([record.date, itemsStr, (Number(record.total)||0).toLocaleString(), payment].join(','));
       }
 
       const csvContent = 'data:text/csv;charset=utf-8-bom,' + encodeURIComponent(rows.join('\n'));
@@ -1747,6 +1747,7 @@ const FF_A = (() => {
       }
     });
     if (best) {
+      best.off = Math.min(best.off, subtotal);
       applied.push({ id: best.id, name: best.name, amount: best.off });
       total += best.off;
     }
@@ -1830,9 +1831,9 @@ const FF_A = (() => {
     if (rate < 0) rate = 0;
     if (rate > 1) rate = 1;
 
-    const afterDiscount = Math.round(subtotal * (1 - rate));
+    const afterDiscount = subtotal - Math.round(subtotal * rate);
     const promo = promoDiscount(inp.items, inp.promos);
-    const promoAmount = Math.max(0, Math.round(toNum(promo.amount, 0)));
+    const promoAmount = Math.min(afterDiscount, Math.max(0, Math.round(toNum(promo.amount, 0))));
     const afterPromo = Math.max(0, afterDiscount - promoAmount);
     const redeem = redeemPoints(inp.memberPoints, inp.wantPoints, afterPromo, settings);
     const pointsAmount = Math.max(0, Math.round(toNum(redeem.amount, 0)));
@@ -1884,7 +1885,7 @@ const unalloc=(c.stock||0)-sum;const first=ws[0]?ws[0].id:null;
 const avail=(t.fromId===first)?(by[t.fromId]||0)+Math.max(unalloc,0):(by[t.fromId]||0);
 if(avail<q)throw new Error('來源倉可用量不足');
 const nc=JSON.parse(JSON.stringify(catalog));const n=nc[t.barcode];n.stockByWh=n.stockByWh||{};
-n.stockByWh[t.fromId]=(n.stockByWh[t.fromId]||0)-q;if(n.stockByWh[t.fromId]<=0)delete n.stockByWh[t.fromId];
+n.stockByWh[t.fromId]=Math.max(0,(n.stockByWh[t.fromId]||0)-q);if(n.stockByWh[t.fromId]<=0)delete n.stockByWh[t.fromId];
 n.stockByWh[t.toId]=(n.stockByWh[t.toId]||0)+q;
 return {catalog:nc,record:{barcode:t.barcode,title:c.title,fromId:t.fromId,toId:t.toId,qty:q}};}
 function purchaseSuggestions(catalog){const out=[];if(!catalog)return out;
@@ -1894,7 +1895,7 @@ return out.sort((a,b)=>a.stock-b.stock);}
 function grossProfit(sales,catalog,month){let revenue=0,cost=0,noCostCount=0;
 (sales||[]).forEach(s=>{if(month&&String(s.date||'').slice(0,7)!==month)return;
 revenue+=Number(s.total)||0;(s.items||[]).forEach(it=>{const c=catalog&&catalog[it.barcode];
-if(c&&c.cost!=null)cost+=(Number(it.qty)||0)*Number(c.cost);else{noCostCount++;cost+=(Number(it.qty)||0)*Number(it.unit_price)||0;}});});
+if(c&&c.cost!=null)cost+=(Number(it.qty)||0)*Number(c.cost);else{noCostCount++;}});});
 const r=Math.round(revenue),co=Math.round(cost),pr=r-co;
 return {revenue:r,cost:co,profit:pr,margin:r?pr/r:0,noCostCount};}
 function customerRanking(sales){const m={};(sales||[]).forEach(s=>{const n=(s.customerName&&String(s.customerName).trim())||'一般客戶';
@@ -1934,7 +1935,7 @@ function adminPanelsHtml() {
 
   const membersPromoForm = `<form>
     <label>ffPromoName: <input type="text" id="ffPromoName"></label>
-    <label>ffPromoType: <select id="ffPromoType"><option>滿額折扣</option><option>買二送一</option></select></label>
+    <label>ffPromoType: <select id="ffPromoType"><option value="threshold">滿額折扣</option><option value="b2g1">買二送一</option></select></label>
     <label>ffPromoThreshold: <input type="number" id="ffPromoThreshold"></label>
     <label>ffPromoOff: <input type="number" id="ffPromoOff"></label>
     <label>ffPromoBarcode: <input type="text" id="ffPromoBarcode"></label>
@@ -2160,7 +2161,7 @@ if (typeof module!=='undefined') module.exports=FF_UI;
     on('data-ff-promo-del',id=>{if(!FF_A.can(role(),'delete'))return showStatus('店員模式不可刪除','invalid');
       save('twBookPosPromosV1',load('twBookPosPromosV1',[]).filter(p=>p.id!==id));ffRender();});
     on('data-ff-promo-toggle',id=>{const ps=load('twBookPosPromosV1',[]);const p=ps.find(x=>x.id===id);
-      if(p){p.active=p.active===false;save('twBookPosPromosV1',ps);ffRender();}});
+      if(p){p.active=(p.active===false);save('twBookPosPromosV1',ps);ffRender();}});
     const preAction=(id,action)=>{try{const ps=load('twBookPosPreordersV1',[]);const i=ps.findIndex(x=>x.id===id);
       if(i<0)return; ps[i]=FF_A.preorderTransition(ps[i],action,today()); save('twBookPosPreordersV1',ps); ffRender();
       showStatus('客訂狀態已更新','valid');}catch(e){showStatus(e.message,'invalid');}};
@@ -2168,6 +2169,8 @@ if (typeof module!=='undefined') module.exports=FF_UI;
     on('data-ff-pre-pick',id=>preAction(id,'pick'));
     on('data-ff-pre-cancel',id=>preAction(id,'cancel'));
     on('data-ff-wh-del',id=>{if(!FF_A.can(role(),'delete'))return showStatus('店員模式不可刪除','invalid');
+      const cat=load('twBookPosCatalogV1',{});const held=Object.values(cat).reduce((n,pr)=>n+((pr&&pr.stockByWh&&pr.stockByWh[id])||0),0);
+      if(held>0)return showStatus('此倉仍有庫存 '+held+'，請先調撥回總倉再刪除','invalid');
       save('twBookPosWarehousesV1',warehouses().filter(w=>w.id!==id));ffRender();});
   }
 
@@ -2197,20 +2200,21 @@ if (typeof module!=='undefined') module.exports=FF_UI;
       demoProducts=r.catalog; saveCatalog();
       const trs=load('twBookPosTransfersV1',[]);const rec={id:uid('TRF'),date:today(),...r.record};trs.push(rec);save('twBookPosTransfersV1',trs);
       const ledger=load('twBookPosLedgerV1',[]);ledger.push({id:uid('L'),time:new Date().toISOString(),date:today(),type:'transfer',
-        barcode:r.record.barcode,title:r.record.title,qty:0,amount:0,ref:rec.id,note:'調撥 '+r.record.qty+' 件'});save('twBookPosLedgerV1',ledger);
+        barcode:r.record.barcode,title:r.record.title,qty:r.record.qty,amount:0,ref:rec.id,note:'調撥 '+r.record.qty+' 件'});save('twBookPosLedgerV1',ledger);
       refreshAll();ffRender();showStatus('調撥完成','valid');
     }catch(e){showStatus(e.message,'invalid');}});
   click('ffLabelPrintBtn',()=>{const code=$('ffLabelProduct').value;const p=demoProducts[code];if(!p)return;
     const labels=FF_B.labelData(p,code,Number($('ffLabelCopies').value)||1);
     const bars=code.replace(/\+/g,'').split('').map(d=>`<span style="display:inline-block;width:${2+Number(d)%3}px;height:36px;background:#000;margin-right:2px"></span>`).join('');
     const w=window.open('','','height=700,width=600');
+    if(!w)return showStatus('無法開啟列印視窗，請允許彈出視窗','invalid');
     w.document.write(`<html><head><title>條碼標籤</title><style>body{font-family:"Noto Sans TC",sans-serif}.label{display:inline-block;border:1px solid #999;padding:10px;margin:6px;width:180px;text-align:center}@media print{button{display:none}}</style></head><body>
       ${labels.map(l=>`<div class="label"><div>${esc(l.title)}</div><div style="font-size:20px;font-weight:700">${l.price}元</div><div>${bars}</div><div>${esc(l.barcode)}</div></div>`).join('')}
       <p>條紋為模擬圖形，非真 EAN-13 編碼；條碼文字可手動輸入。</p><button onclick="window.print()">列印</button></body></html>`);
     w.document.close();});
   click('ffPurchaseCopyBtn',()=>{const sug=FF_B.purchaseSuggestions(demoProducts);
     const text=sug.map(s=>`${s.barcode}\t${s.title}\t庫存${s.stock}\t建議訂購${s.suggestQty}`).join('\n')||'無採購建議';
-    if(navigator.clipboard)navigator.clipboard.writeText(text); showStatus('採購清單已複製','valid');});
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(()=>showStatus('採購清單已複製','valid')).catch(()=>showStatus('複製失敗，請手動複製','invalid'));}else showStatus('此環境不支援自動複製','invalid');});
   click('ffReportExtraBtn',()=>{
     const month=($('reportMonth')&&$('reportMonth').value)||today().slice(0,7);
     const sales=load('twBookPosSalesV1',[]);
@@ -2236,6 +2240,7 @@ if (typeof module!=='undefined') module.exports=FF_UI;
     reader.onload=()=>{try{const obj=JSON.parse(reader.result);const v=FF_B.validateBackup(obj);
       if(!v.ok)return showStatus('備份檔不合法：'+v.error,'invalid');
       if(!confirm('還原將覆蓋目前全部資料，確定？'))return;
+      Object.keys(localStorage).filter(k=>k.indexOf('twBookPos')===0).forEach(k=>localStorage.removeItem(k));
       Object.entries(obj.data).forEach(([k,val])=>localStorage.setItem(k,val));
       showStatus('還原完成，重新整理中','valid'); setTimeout(()=>location.reload(),600);
     }catch(e){showStatus('備份檔解析失敗','invalid');}};
@@ -2259,6 +2264,553 @@ if (typeof module!=='undefined') module.exports=FF_UI;
   ffRender(); applyRole();
 })();
 
+</script>
+
+<script id="overnight-features">
+/* Overnight features authors: 1 sync NVIDIA Qwen4, 2 LINE AMD Qwen4, 3 shop Kilo lightning, 5 auto-purchase OP glm-latest:free, 7 accounting AMD Qwen4, PM integration */
+function onSyncMakePackage(store, meta) {
+  var src = (store && typeof store === 'object') ? store : {};
+  var m = (meta && typeof meta === 'object') ? meta : {};
+  var data = {};
+  Object.keys(src).forEach(function (k) { data[k] = src[k]; });
+  return {
+    app: 'twBookPos',
+    kind: 'sync',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    device: (m.device === undefined || m.device === null) ? '' : String(m.device),
+    data: data
+  };
+}
+
+function onSyncValidate(pkg) {
+  var errors = [];
+  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
+    errors.push('pkg must be an object');
+    return { ok: false, errors: errors };
+  }
+  if (pkg.app !== 'twBookPos') errors.push('app must be "twBookPos"');
+  if (pkg.kind !== 'sync') errors.push('kind must be "sync"');
+  if (pkg.version !== 1) errors.push('version must be 1');
+  var d = pkg.data;
+  if (!d || typeof d !== 'object' || Array.isArray(d)) {
+    errors.push('data must be an object');
+    return { ok: false, errors: errors };
+  }
+  Object.keys(d).forEach(function (k) {
+    if (k.indexOf('twBookPos') !== 0) errors.push('invalid key: ' + k);
+    if (typeof d[k] !== 'string') errors.push('invalid value type for key: ' + k);
+  });
+  return { ok: errors.length === 0, errors: errors };
+}
+
+function onSyncToTime(v) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v !== 'string' || v === '') return null;
+  var t = Date.parse(v);
+  return isNaN(t) ? null : t;
+}
+
+function onSyncLocalTime(local) {
+  var raw = local ? local['twBookPosSyncMetaV1'] : undefined;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === 'string') {
+    var s = raw.trim();
+    if (s.charAt(0) === '{' || s.charAt(0) === '[') {
+      try {
+        var parsed = JSON.parse(s);
+        if (parsed && typeof parsed === 'object') return onSyncToTime(parsed.exportedAt);
+      } catch (e) {
+        return onSyncToTime(s);
+      }
+    }
+    return onSyncToTime(s);
+  }
+  if (typeof raw === 'object') return onSyncToTime(raw.exportedAt);
+  return null;
+}
+
+function onSyncMerge(localStore, pkg, strategy) {
+  var local = (localStore && typeof localStore === 'object') ? localStore : {};
+  var data = (pkg && pkg.data && typeof pkg.data === 'object') ? pkg.data : {};
+  var mode = (strategy === 'newer' || strategy === 'overwrite' || strategy === 'keep') ? strategy : 'keep';
+
+  var store = {};
+  Object.keys(local).forEach(function (k) { store[k] = local[k]; });
+
+  var applied = [];
+  var skipped = [];
+  var conflicts = [];
+
+  var pkgAt = onSyncToTime(pkg ? pkg.exportedAt : null);
+  var localAt = onSyncLocalTime(local);
+  var keys = Object.keys(data);
+
+  if (mode === 'newer' && pkgAt !== null && localAt !== null && pkgAt <= localAt) {
+    keys.forEach(function (k) { skipped.push(k); conflicts.push(k); });
+    return { store: store, applied: applied, skipped: skipped, conflicts: conflicts };
+  }
+
+  keys.forEach(function (k) {
+    var exists = Object.prototype.hasOwnProperty.call(local, k);
+    var differs = exists && local[k] !== data[k];
+    if (mode === 'keep' && exists) {
+      skipped.push(k);
+      if (differs) conflicts.push(k);
+      return;
+    }
+    if (differs) conflicts.push(k);
+    store[k] = data[k];
+    applied.push(k);
+  });
+
+  return { store: store, applied: applied, skipped: skipped, conflicts: conflicts };
+}
+function onLineBuildMessages(preorders, catalog, settings) {
+  const cfg = settings || {};
+  const admin = cfg.adminLineId || '';
+  const out = [];
+
+  const list = Array.isArray(preorders) ? preorders : [];
+  for (const p of list) {
+    if (!p || p.status !== 'arrived') continue;
+    const title = p.title || '未命名書籍';
+    const to = p.lineId || admin;
+    out.push({
+      type: 'preorder',
+      to,
+      text:
+        '【客訂到貨通知】\n' +
+        '書名：' + title + '\n' +
+        '顧客：' + (p.customer || '未提供') + '\n' +
+        '電話：' + (p.phone || '未提供') + '\n' +
+        '訂單編號：' + (p.id || '') + '\n' +
+        '本書已到貨，請盡速通知顧客前来取書。'
+    });
+  }
+
+  const cat = catalog && typeof catalog === 'object' ? catalog : {};
+  const entries = Array.isArray(cat) ? cat : Object.values(cat);
+  for (const item of entries) {
+    if (!item) continue;
+    const title = item.title || '未命名書籍';
+    const stock = Number(item.stock);
+    const safe = Number.isFinite(Number(item.safetyStock)) ? Number(item.safetyStock) : 3;
+    const s = Number.isFinite(stock) ? stock : 0;
+    if (s > safe) continue;
+    out.push({
+      type: 'lowstock',
+      to: admin,
+      text:
+        '【低庫存警示】\n' +
+        '書名：' + title + '\n' +
+        '目前庫存：' + s + '\n' +
+        '安全庫存：' + safe + '\n' +
+        '庫存已低於安全水位，請盡速補貨。'
+    });
+  }
+
+  return out;
+}
+
+function onLinePayload(to, text) {
+  if (!to) return null;
+  return {
+    to,
+    messages: [{ type: 'text', text: text == null ? '' : String(text) }]
+  };
+}
+const onShopCartTotal = (cart, catalog) => {
+  const items = []
+  let total = 0
+  let count = 0
+
+  for (const [barcode, qty] of Object.entries(cart)) {
+    const product = catalog[barcode]
+    if (!product || product.stock === 0) continue
+    const effectiveQty = qty > product.stock ? product.stock : qty
+    const subtotal = effectiveQty * product.price
+    items.push({
+      barcode,
+      title: product.title,
+      price: product.price,
+      qty: effectiveQty,
+      subtotal
+    })
+    total += subtotal
+    count += effectiveQty
+  }
+
+  return { items, total, count }
+}
+
+const onShopMakeOrder = (cart, catalog, form) => {
+  const errors = []
+
+  if (!form.name || !form.phone) {
+    errors.push('name and phone are required')
+  }
+
+  if (Object.keys(cart).length === 0) {
+    errors.push('cart is empty')
+  }
+
+  if (errors.length > 0) {
+    return { ok: false, errors, order: null }
+  }
+
+  const items = []
+  let total = 0
+
+  for (const [barcode, qty] of Object.entries(cart)) {
+    const product = catalog[barcode]
+    if (!product || product.stock === 0) continue
+    const effectiveQty = qty > product.stock ? product.stock : qty
+    const subtotal = effectiveQty * product.price
+    items.push({ barcode, title: product.title, price: product.price, qty: effectiveQty, subtotal })
+    total += subtotal
+  }
+
+  const order = {
+    id: `SHOP${Date.now()}`,
+    createdAt: new Date().toISOString(),
+    status: 'pending',
+    items,
+    total,
+    ...form
+  }
+
+  return { ok: true, errors: [], order }
+}
+
+const onShopValidateForm = (form) => {
+  const errors = []
+  if (!form.name) errors.push('name is required')
+  if (!form.phone) errors.push('phone is required')
+  if (!form.email) errors.push('email is required')
+  if (!form.address) errors.push('address is required')
+  return errors
+}
+
+function onAutoPurchaseDrafts(catalog, suppliers, opts = {}) {
+  const companyName = opts.companyName ?? '本公司';
+  const contactName = opts.contactName ?? '';
+  const contactEmail = opts.contactEmail ?? '';
+  const note = opts.note ?? '';
+  const currency = opts.currency ?? 'NT$';
+  const minQty = opts.minQty ?? 5;
+  const safetyDefault = opts.safetyStockDefault ?? 3;
+  const unspecifiedLabel = opts.unspecifiedLabel ?? '未指定供應商';
+  const dateStr =
+    opts.date instanceof Date
+      ? opts.date.toISOString().slice(0, 10)
+      : typeof opts.date === 'string' && opts.date
+        ? opts.date
+        : new Date().toISOString().slice(0, 10);
+
+  const supplierMap = new Map();
+  for (const s of Array.isArray(suppliers) ? suppliers : []) {
+    if (s && s.id != null) supplierMap.set(s.id, s);
+  }
+
+  const groups = new Map();
+
+  for (const [barcode, item] of Object.entries(catalog || {})) {
+    if (!item) continue;
+
+    const safety = item.safetyStock ?? safetyDefault;
+    const stock = item.stock ?? 0;
+    if (stock > safety) continue;
+
+    const qty = Math.max(safety * 2 - stock, minQty);
+
+    const supplierId = item.supplierId != null ? item.supplierId : unspecifiedLabel;
+    const supplier = item.supplierId != null ? supplierMap.get(item.supplierId) : undefined;
+    const discount = supplier && supplier.discount != null ? supplier.discount : null;
+
+    let unitCost;
+    if (item.cost != null) {
+      unitCost = item.cost;
+    } else if (discount != null) {
+      unitCost = (item.price * discount) / 10;
+    } else {
+      unitCost = item.price;
+    }
+
+    const subtotal = Math.round(qty * unitCost * 100) / 100;
+
+    if (!groups.has(supplierId)) {
+      groups.set(supplierId, {
+        supplierId,
+        supplierName:
+          supplier && supplier.name != null
+            ? supplier.name
+            : supplierId === unspecifiedLabel
+              ? unspecifiedLabel
+              : String(supplierId),
+        email: supplier && supplier.email != null ? supplier.email : '',
+        items: [],
+        totalQty: 0,
+        totalAmount: 0
+      });
+    }
+
+    const g = groups.get(supplierId);
+    g.items.push({
+      barcode,
+      title: item.title != null ? item.title : barcode,
+      stock,
+      safetyStock: safety,
+      qty,
+      unitCost,
+      subtotal
+    });
+    g.totalQty += qty;
+    g.totalAmount += subtotal;
+  }
+
+  const money = (n) => {
+    const r = Math.round(n * 100) / 100;
+    return (
+      currency +
+      r.toLocaleString('zh-TW', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+    );
+  };
+
+  const results = [];
+
+  for (const g of groups.values()) {
+    const lines = [];
+    lines.push('【進貨訂單】');
+    lines.push('訂單日期：' + dateStr);
+    lines.push('供應商：' + g.supplierName);
+    if (g.email) lines.push('供應商信箱：' + g.email);
+    lines.push('');
+    lines.push('您好：');
+    lines.push('茲向貴公司訂購下列商品，煩請確認庫存與交期後儘速安排出貨，謝謝。');
+    lines.push('');
+    lines.push('訂購明細：');
+    g.items.forEach((it, i) => {
+      lines.push((i + 1) + '. ' + it.title + '（條碼：' + it.barcode + '）');
+      lines.push(
+        '　　訂購數量：' +
+          it.qty +
+          ' 件｜單價：' +
+          money(it.unitCost) +
+          '｜小計：' +
+          money(it.subtotal)
+      );
+    });
+    lines.push('');
+    lines.push('總訂購數量：' + g.totalQty + ' 件');
+    lines.push('訂單總金額：' + money(g.totalAmount));
+    if (note) {
+      lines.push('');
+      lines.push('備註：' + note);
+    }
+    lines.push('');
+    lines.push('如對訂單內容有任何疑問，歡迎與我們聯繫。');
+    if (contactName) lines.push('聯絡人：' + contactName);
+    if (contactEmail) lines.push('聯絡信箱：' + contactEmail);
+    lines.push('');
+    lines.push('敬祝　商祺');
+    lines.push(companyName + '　敬上');
+
+    results.push({
+      supplierId: g.supplierId,
+      supplierName: g.supplierName,
+      email: g.email,
+      items: g.items,
+      totalQty: g.totalQty,
+      totalAmount: Math.round(g.totalAmount * 100) / 100,
+      text: lines.join('\n')
+    });
+  }
+
+  return results;
+}
+function onNormalizeDate(v) {
+  if (v == null) return '';
+  if (v instanceof Date && !isNaN(v.getTime())) {
+    return v.toISOString().slice(0, 10);
+  }
+  const s = String(v).trim();
+  if (!s) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return '';
+  return d.toISOString().slice(0, 10);
+}
+
+function onPaymentKey(payment) {
+  const p = String(payment == null ? '' : payment).trim().toLowerCase();
+  if (p === 'cash') return 'cash';
+  if (p === 'card' || p === 'credit') return 'card';
+  if (p === 'transfer') return 'transfer';
+  if (p === 'credit_account' || p === 'credit-account' || p === 'creditaccount' || p === '賒帳' || p === '賒账') return 'credit_account';
+  return 'other';
+}
+
+function onDebitAccount(payment) {
+  switch (onPaymentKey(payment)) {
+    case 'cash': return '現金';
+    case 'card': return '應收帳款-信用卡';
+    case 'transfer': return '銀行存款';
+    case 'credit_account': return '應收帳款';
+    default: return '現金';
+  }
+}
+
+function onAccountingRows(sales, opts) {
+  const o = opts || {};
+  const rate = typeof o.taxRate === 'number' && isFinite(o.taxRate) ? o.taxRate : 0.05;
+  const list = Array.isArray(sales) ? sales : [];
+  const rows = [];
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (!s) continue;
+    const total = Math.round(Number(s.total) || 0);
+    if (!total) continue;
+    const net = Math.round(total / (1 + rate));
+    const tax = total - net;
+    const date = onNormalizeDate(s.date);
+    const taxId = s.taxId == null ? '' : String(s.taxId);
+    const invoiceNo = s.invoiceNo == null ? '' : String(s.invoiceNo);
+    const memo = o.memo != null ? String(o.memo) : (invoiceNo ? '銷貨 ' + invoiceNo : '銷貨');
+    rows.push({ date: date, account: onDebitAccount(s.payment), debit: total, credit: 0, taxId: taxId, invoiceNo: invoiceNo, memo: memo });
+    rows.push({ date: date, account: '銷貨收入', debit: 0, credit: net, taxId: taxId, invoiceNo: invoiceNo, memo: memo });
+    if (tax > 0) {
+      rows.push({ date: date, account: '銷項稅額', debit: 0, credit: tax, taxId: taxId, invoiceNo: invoiceNo, memo: memo });
+    }
+  }
+  return rows;
+}
+
+function onCsvField(v) {
+  const s = v == null ? '' : String(v);
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function onAccountingCsv(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const head = ['日期', '科目', '借方', '貸方', '統編', '發票號碼', '備註'];
+  const lines = [head.join(',')];
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i] || {};
+    lines.push([
+      onCsvField(r.date),
+      onCsvField(r.account),
+      onCsvField(r.debit == null ? 0 : r.debit),
+      onCsvField(r.credit == null ? 0 : r.credit),
+      onCsvField(r.taxId),
+      onCsvField(r.invoiceNo),
+      onCsvField(r.memo)
+    ].join(','));
+  }
+  return lines.join('\r\n');
+}
+
+function onMonthlySummary(sales, month) {
+  const list = Array.isArray(sales) ? sales : [];
+  const m = String(month == null ? '' : month).trim();
+  const out = { month: m, count: 0, total: 0, net: 0, tax: 0, byPayment: {} };
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (!s) continue;
+    const date = onNormalizeDate(s.date);
+    if (!date || date.slice(0, 7) !== m) continue;
+    const total = Math.round(Number(s.total) || 0);
+    const net = Math.round(total / 1.05);
+    const tax = total - net;
+    const key = onPaymentKey(s.payment);
+    if (!out.byPayment[key]) out.byPayment[key] = { count: 0, total: 0, net: 0, tax: 0 };
+    const b = out.byPayment[key];
+    out.count += 1;
+    out.total += total;
+    out.net += net;
+    out.tax += tax;
+    b.count += 1;
+    b.total += total;
+    b.net += net;
+    b.tax += tax;
+  }
+  return out;
+}
+(function(){
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||JSON.stringify(d))}catch(_){return d}};
+const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tabs=document.querySelector('.tabs')||document.querySelector('[class*=tabs]');
+const host=document.querySelector('main')||document.body;
+const defs=[['oversync','雲端同步'],['overline','LINE通知'],['shoporders','網路訂單'],['autopurchase','進貨自動化'],['accounting','財務串接']];
+defs.forEach(([id,label])=>{const t=document.createElement('div');t.className='tab';t.dataset.tab=id;t.textContent=label;if(tabs)tabs.appendChild(t);
+ const p=document.createElement('div');p.id='panel-'+id;p.className='tab-panel card';host.appendChild(p);
+ t.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===t));document.querySelectorAll('.tab-panel').forEach(x=>x.classList.toggle('active',x===p));render();});});
+function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type||'text/plain;charset=utf-8'}));a.download=name;a.click();}
+function copyText(t){if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>alert('已複製'));}
+function allStore(){const s={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('twBookPos'))s[k]=localStorage.getItem(k);}return s;}
+function render(){
+ // 1 sync
+ $('panel-oversync').innerHTML=`<h2>雲端同步（同步檔方案）</h2>
+ <p>誠實限制：本系統無自有伺服器，這是「同步檔」方案——匯出同步檔後用雲端硬碟/GitHub Gist/隨身碟傳到另一台匯入。GitHub Gist 自動同步需使用者自己的 token，本頁不保存 token、不假裝即時雲端同步。</p>
+ <label>裝置名稱 <input id="syncDevice" value="${esc(load('twBookPosSyncMetaV1',{}).device||'')}"></label>
+ <button id="syncExport">匯出同步檔</button>
+ <label>匯入策略 <select id="syncStrategy"><option value="newer">較新才套用</option><option value="overwrite">全部覆蓋</option><option value="keep">只補缺少</option></select></label>
+ <input type="file" id="syncFile" accept=".json"><div id="syncMsg"></div>`;
+ $('syncExport').onclick=()=>{const pkg=onSyncMakePackage(allStore(),{device:$('syncDevice').value});
+   save('twBookPosSyncMetaV1',{exportedAt:pkg.exportedAt,device:pkg.device});
+   dl('tw-book-pos-sync.json',JSON.stringify(pkg,null,2),'application/json');};
+ $('syncFile').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(txt=>{
+   let pkg;try{pkg=JSON.parse(txt)}catch(_){$('syncMsg').textContent='檔案格式錯誤';return;}
+   const v=onSyncValidate(pkg);if(!v.ok){$('syncMsg').textContent='驗證失敗：'+v.errors.join('；');return;}
+   const r=onSyncMerge(allStore(),pkg,$('syncStrategy').value);
+   r.applied.forEach(k=>localStorage.setItem(k,r.store[k]));
+   save('twBookPosSyncMetaV1',{exportedAt:pkg.exportedAt,device:pkg.device});
+   $('syncMsg').textContent=`已套用 ${r.applied.length} 項，略過 ${r.skipped.length} 項，衝突 ${r.conflicts.length} 項。重新整理後生效。`;});};
+ // 2 LINE
+ const set=load('twBookPosLineSettingsV1',{});
+ const msgs=onLineBuildMessages(load('twBookPosPreordersV1',[]),load('twBookPosCatalogV1',{}),set);
+ $('panel-overline').innerHTML=`<h2>LINE 通知</h2>
+ <p>LINE Notify 已於 2025-03-31 停服。現行方案：LINE 官方帳號 + Messaging API，需 channel access token 與收件人 userId；token 不應放在前端網頁（會外洩），正式發送需後端。本頁產生通知清單與訊息文字，可複製貼到 LINE，或匯出 payload 交後端發送。</p>
+ <label>管理員 LINE userId <input id="lineAdmin" value="${esc(set.adminLineId||'')}"></label><button id="lineSave">儲存設定</button>
+ <button id="lineCopyAll">複製全部訊息</button><button id="lineExport">匯出 payload JSON</button>
+ <ul>${msgs.map(m=>`<li>[${m.type==='preorder'?'客訂到貨':'低庫存'}] ${esc(m.text)} <button data-copy="${esc(m.text)}">複製</button></li>`).join('')||'<li>目前無通知</li>'}</ul>`;
+ $('lineSave').onclick=()=>{save('twBookPosLineSettingsV1',{adminLineId:$('lineAdmin').value.trim()});render();};
+ $('lineCopyAll').onclick=()=>copyText(msgs.map(m=>m.text).join('\n'));
+ $('lineExport').onclick=()=>dl('line-payloads.json',JSON.stringify(msgs.map(m=>onLinePayload(m.to,m.text)).filter(Boolean),null,2),'application/json');
+ document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copyText(b.dataset.copy));
+ // 3 shop orders
+ const orders=load('twBookPosShopOrdersV1',[]);
+ $('panel-shoporders').innerHTML=`<h2>網路書店訂單</h2><p>shop.html 下單存於本機 localStorage（同瀏覽器）；跨裝置需同步檔匯入。</p>`+
+ (orders.length?`<table><tr><th>訂單</th><th>時間</th><th>客戶</th><th>電話</th><th>金額</th><th>狀態</th><th></th></tr>${orders.map((o,i)=>`<tr><td>${esc(o.id)}</td><td>${esc((o.createdAt||'').slice(0,16))}</td><td>${esc(o.name)}</td><td>${esc(o.phone)}</td><td>${o.total}</td><td>${esc(o.status)}</td><td><button data-ord="${i}">標記完成</button></td></tr>`).join('')}</table>`:'<p>尚無網路訂單</p>');
+ document.querySelectorAll('[data-ord]').forEach(b=>b.onclick=()=>{orders[+b.dataset.ord].status='done';save('twBookPosShopOrdersV1',orders);render();});
+ // 5 auto purchase
+ const drafts=onAutoPurchaseDrafts(load('twBookPosCatalogV1',{}),load('twBookPosSuppliersV1',[]),{});
+ $('panel-autopurchase').innerHTML=`<h2>進貨自動化</h2><p>低於安全庫存自動產生進貨單草稿，依供應商分組。寄送需自行用 email/LINE 貼上內容，本頁不代寄。</p>
+ <button id="apSave">存為進貨單草稿</button>`+
+ (drafts.length?drafts.map((d,i)=>`<h3>${esc(d.supplierName)}（${d.totalQty} 本，約 ${d.totalAmount} 元）</h3><pre>${esc(d.text)}</pre><button data-ap="${i}">複製寄送內容</button>`).join(''):'<p>目前無低庫存商品</p>');
+ document.querySelectorAll('[data-ap]').forEach(b=>b.onclick=()=>copyText(drafts[+b.dataset.ap].text));
+ $('apSave').onclick=()=>{const pos=load('twBookPosPurchaseOrdersV1',[]);
+   drafts.forEach(d=>pos.push({id:'AUTO'+Date.now()+Math.floor(Math.random()*999),supplierId:d.supplierId,supplierName:d.supplierName,items:d.items,total:d.totalAmount,status:'draft',createdAt:new Date().toISOString()}));
+   save('twBookPosPurchaseOrdersV1',pos);alert('已存 '+drafts.length+' 張草稿到進貨單');};
+ // 7 accounting
+ const sales=load('twBookPosSalesV1',[]);const month=new Date().toISOString().slice(0,7);
+ const ms=onMonthlySummary(sales,month);
+ $('panel-accounting').innerHTML=`<h2>財務串接</h2>
+ <p>本月（${month}）${ms.count} 筆，總額 ${ms.total}，未稅 ${ms.net}，稅額 ${ms.tax}。</p>
+ <label>月份 <input id="accMonth" type="month" value="${month}"></label>
+ <button id="accCsv">匯出會計 CSV</button><button id="accMonthCsv">匯出月結 CSV</button>
+ <p>科目：借 現金/銀行存款/應收帳款，貸 銷貨收入+銷項稅額（5% 拆分）。格式為通用 CSV，匯入會計軟體前請核對科目對照。</p>`;
+ $('accCsv').onclick=()=>{const m=$('accMonth').value;const rows=onAccountingRows(sales.filter(s=>String(s.date||s.createdAt||'').startsWith(m)),{});
+   dl('accounting-'+m+'.csv','\ufeff'+onAccountingCsv(rows),'text/csv;charset=utf-8');};
+ $('accMonthCsv').onclick=()=>{const m=$('accMonth').value;const s=onMonthlySummary(sales,m);
+   dl('monthly-'+m+'.csv','\ufeff月份,筆數,總額,未稅,稅額\n'+[m,s.count,s.total,s.net,s.tax].join(','),'text/csv;charset=utf-8');};
+}
+render();
+})();
 </script>
 </body>
 </html>

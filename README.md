@@ -110,3 +110,8 @@ print(POS.daily_summary(pos))
 - 報表：毛利分析、客戶銷售排行、應收帳齡（後台報表分頁）。
 - 新增 key：Members/Promos/Preorders/Warehouses/Transfers/Settings/Invoices V1，
   舊資料相容，24 張內嵌封面與新增書籍/雜誌功能保留。
+
+## 夜間新增（2026-12-18）
+- 後台新增分頁：雲端同步（同步檔）、LINE通知（Messaging API payload，LINE Notify 已停服）、網路訂單、進貨自動化、財務串接（會計 CSV/月結）。
+- 新增 shop.html 網路書店前台（24 本、封面、購物車、下單，訂單存 localStorage）。
+- 詳見 OVERNIGHT-LOG.md（含誠實限制與作者分工）。
