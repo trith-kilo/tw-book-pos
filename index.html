@@ -809,6 +809,7 @@
           ${product.cover ? `<img class="product-cover" src="${escapeHtml(product.cover)}" alt="${escapeHtml(product.title)}封面" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="cover-fallback">${escapeHtml(product.title)}</div>` : `<div class="cover-fallback" style="display:flex">${escapeHtml(product.title)}</div>`}
           <div class="product-code">${key}</div>
           <div class="product-name">${escapeHtml(product.title)}</div>
+          ${product.author||product.publisher||product.category||product.pubYearMonth?`<div class="product-code">${escapeHtml([product.author,product.publisher,product.category,product.pubYearMonth].filter(Boolean).join(' / '))}</div>`:''}
           <div class="product-price">${product.price}元</div>
           <div class="product-stock">庫存: ${product.stock}</div>
         `;
@@ -860,7 +861,16 @@
       // Update totals
       const rate = Math.min(100, Math.max(0, parseFloat(document.getElementById('discountInput').value) || 0)) / 100;
       document.getElementById('discountAmount').textContent = Math.round(total * rate).toLocaleString();
-      document.getElementById('totalAmount').textContent = Math.round(total * (1 - rate)).toLocaleString();
+      let finalTotal = Math.round(total * (1 - rate));
+      if (typeof FF_A !== 'undefined' && window.ffCheckoutInput) {
+        const cartItems = Object.entries(cart.items).map(([barcode, qty]) => ({barcode, title: demoProducts[barcode].title, qty, unit_price: demoProducts[barcode].price}));
+        const inp = window.ffCheckoutInput(total, cartItems);
+        const adj = FF_A.checkoutAdjust({subtotal: total, discountRate: rate, items: cartItems, promos: inp.promos, memberPoints: inp.memberPoints, wantPoints: inp.wantPoints, settings: inp.settings});
+        finalTotal = adj.total;
+        const promoEl = document.getElementById('ffPromoText');
+        if (promoEl) promoEl.textContent = [adj.promoAmount ? '促銷折抵 ' + adj.promoAmount + ' 元' : '', adj.pointsAmount ? '點數折抵 ' + adj.pointsAmount + ' 元（' + adj.pointsUsed + ' 點）' : ''].filter(Boolean).join('，');
+      }
+      document.getElementById('totalAmount').textContent = finalTotal.toLocaleString();
     }
 
     // Show status message
@@ -898,7 +908,8 @@
       let code = mainCode.toUpperCase();
       if (mainCode.length === 10) code = result.detail.isbn;
       if (result.type === 'magazine') {
-        if (!addon) { showStatus('雜誌請加 2 位期數附加碼，例如 9770317847001+12', 'invalid'); return; }
+        if (!addon) { const issues=Object.keys(demoProducts).filter(k=>k.startsWith(mainCode+'+')).map(k=>k.split('+')[1]);
+          showStatus('雜誌請加 2 位期數附加碼，例如 '+mainCode+'+12'+(issues.length?'（已建檔期數：'+issues.join('、')+'）':'（此刊尚未建檔，請到後台新增雜誌）'), 'invalid'); return; }
         code = `${mainCode}+${addon}`;
       }
       if (demoProducts[code]) cart.add(code, 1);
@@ -933,7 +944,13 @@
 
       const discountRate = parseFloat(document.getElementById('discountInput').value) / 100 || 0;
       const discountAmount = totalBefore * discountRate;
-      const total = totalBefore - discountAmount;
+      let total = Math.round(totalBefore - discountAmount);
+      let ffAdj = {promoAmount:0, pointsUsed:0, pointsAmount:0, earned:0};
+      if (typeof FF_A !== 'undefined' && window.ffCheckoutInput) {
+        const inp = window.ffCheckoutInput(totalBefore, items);
+        ffAdj = FF_A.checkoutAdjust({subtotal: totalBefore, discountRate, items, promos: inp.promos, memberPoints: inp.memberPoints, wantPoints: inp.wantPoints, settings: inp.settings});
+        total = ffAdj.total;
+      }
 
       const payment = document.querySelector('input[name="payment"]:checked')?.value || 'cash';
 
@@ -990,6 +1007,9 @@
         try{localStorage.setItem('twBookPosReceivablesV1',JSON.stringify(recv))}catch(_){}
       }
       window.__lastSale={id:saleId,customerId:custSel?custSel.value:'',customerName};
+      if (window.ffAfterCheckout) Object.assign(window.__lastSale, window.ffAfterCheckout(ffAdj, saleId, total));
+      const ffInfoEl=document.getElementById('receiptPayment');
+      if (ffInfoEl && window.__lastSale.invoiceNo) ffInfoEl.textContent += ' | 發票 ' + window.__lastSale.invoiceNo + (window.__lastSale.taxId ? ' 統編 ' + window.__lastSale.taxId : '') + (window.__lastSale.promoAmount ? ' | 促銷折抵 ' + window.__lastSale.promoAmount + '元' : '') + (window.__lastSale.pointsUsed ? ' | 點數折抵 ' + window.__lastSale.pointsUsed + '點' : '') + (window.__lastSale.pointsEarned ? ' | 累點 ' + window.__lastSale.pointsEarned : '');
       saveCatalog();
       renderProductCards();
       updateDailySummary(items, total, payment);
@@ -1036,7 +1056,15 @@
         date: dateKey,
         items: items,
         total: total,
-        payment: payment
+        payment: payment,
+        invoiceNo: (window.__lastSale||{}).invoiceNo || '',
+        taxId: (window.__lastSale||{}).taxId || '',
+        carrier: (window.__lastSale||{}).carrier || '',
+        memberId: (window.__lastSale||{}).memberId || '',
+        memberName: (window.__lastSale||{}).memberName || '',
+        promoAmount: (window.__lastSale||{}).promoAmount || 0,
+        pointsUsed: (window.__lastSale||{}).pointsUsed || 0,
+        pointsEarned: (window.__lastSale||{}).pointsEarned || 0
       };
       let records = [];
       try { records = JSON.parse(localStorage.getItem('twBookPosSalesV1') || '[]'); } catch (_) {}
@@ -1115,10 +1143,518 @@
       document.getElementById('barcodeInput').focus();
     });
 
+    // 後台另一分頁建檔後免重新整理同步目錄
+    window.addEventListener('storage', (e) => {
+      if (e.key !== 'twBookPosCatalogV1') return;
+      try {
+        const saved = JSON.parse(e.newValue || '{}');
+        for (const [code, item] of Object.entries(saved)) {
+          if (item && typeof item.title === 'string' && Number.isFinite(item.price) && Number.isFinite(item.stock)) {
+            demoProducts[code] = { ...(defaultProducts[code]||{}), ...item, id: code,
+              cover: (item.cover && item.cover.startsWith('data:')) ? item.cover : ((defaultProducts[code]||{}).cover || item.cover) };
+          }
+        }
+        renderProductCards(); renderCart();
+      } catch (_) {}
+    });
+
     // Initialize
     renderProductCards();
     renderCart();
     renderDailySummary();
   </script>
+<script>
+/* FF_A 作者：NVIDIA Qwen4 */
+const FF_A = (() => {
+  'use strict';
+
+  const TAX_WEIGHTS = [1, 2, 1, 2, 1, 2, 4, 1];
+  const STAFF_DENIED = ['viewCost', 'delete', 'restore', 'setPassword'];
+
+  function toInt(v, dflt) {
+    const n = Number(v);
+    if (!isFinite(n)) return dflt;
+    return Math.round(n);
+  }
+
+  function toNum(v, dflt) {
+    const n = Number(v);
+    return isFinite(n) ? n : dflt;
+  }
+
+  function validTaxId(id) {
+    if (id === null || id === undefined) return true;
+    const s = String(id).trim();
+    if (s === '') return true;
+    if (!/^[0-9]{8}$/.test(s)) return false;
+    let sum = 0;
+    for (let i = 0; i < 8; i++) {
+      const v = Number(s.charAt(i)) * TAX_WEIGHTS[i];
+      sum += Math.floor(v / 10) + (v % 10);
+    }
+    if (sum % 10 === 0) return true;
+    if (Number(s.charAt(6)) === 7 && (sum + 1) % 10 === 0) return true;
+    return false;
+  }
+
+  function nextInvoiceNo(settings) {
+    const s = (settings && typeof settings === 'object') ? settings : {};
+    const prefix = (s.invoicePrefix === null || s.invoicePrefix === undefined) ? '' : String(s.invoicePrefix);
+    const next = Math.max(0, Math.floor(toNum(s.invoiceNext, 1)));
+    const invoiceNo = prefix + String(next).padStart(8, '0');
+    const updated = {};
+    for (const k in s) {
+      if (Object.prototype.hasOwnProperty.call(s, k)) updated[k] = s[k];
+    }
+    updated.invoicePrefix = prefix;
+    updated.invoiceNext = next + 1;
+    return { invoiceNo: invoiceNo, settings: updated };
+  }
+
+  function earnPoints(total, settings) {
+    const s = (settings && typeof settings === 'object') ? settings : {};
+    const ppd = toNum(s.pointsPerDollar, 100);
+    const rate = (ppd > 0) ? ppd : 100;
+    const t = toNum(total, 0);
+    if (!(t > 0)) return 0;
+    return Math.floor(t / rate);
+  }
+
+  function redeemPoints(memberPoints, wantPoints, payable, settings) {
+    const s = (settings && typeof settings === 'object') ? settings : {};
+    const pv = toNum(s.pointValue, 1);
+    const value = (pv > 0) ? pv : 1;
+    const mp = Math.max(0, Math.floor(toNum(memberPoints, 0)));
+    const wp = Math.max(0, Math.floor(toNum(wantPoints, 0)));
+    const pay = Math.max(0, Math.floor(toNum(payable, 0)));
+    let points = Math.min(wp, mp, Math.floor(pay / value));
+    if (!isFinite(points) || points < 0) points = 0;
+    return { points: points, amount: Math.round(points * value) };
+  }
+
+  function promoDiscount(items, promos) {
+    const its = Array.isArray(items) ? items : [];
+    const ps = Array.isArray(promos) ? promos : [];
+
+    const list = its.map(function (it) {
+      const o = (it && typeof it === 'object') ? it : {};
+      return {
+        barcode: (o.barcode === null || o.barcode === undefined) ? '' : String(o.barcode),
+        title: (o.title === null || o.title === undefined) ? '' : String(o.title),
+        qty: Math.max(0, Math.floor(toNum(o.qty, 0))),
+        unit_price: Math.max(0, Math.round(toNum(o.unit_price, 0)))
+      };
+    });
+
+    const subtotal = list.reduce(function (s, it) { return s + it.qty * it.unit_price; }, 0);
+    const applied = [];
+    let total = 0;
+
+    let best = null;
+    ps.forEach(function (p) {
+      if (!p || p.active === false) return;
+      if (p.type !== 'threshold') return;
+      const th = toNum(p.threshold, 0);
+      const off = Math.max(0, Math.round(toNum(p.off, 0)));
+      if (subtotal >= th && (best === null || off > best.off)) {
+        best = { id: p.id, name: p.name, off: off };
+      }
+    });
+    if (best) {
+      applied.push({ id: best.id, name: best.name, amount: best.off });
+      total += best.off;
+    }
+
+    const remaining = list.map(function (it) { return it.qty; });
+    ps.forEach(function (p) {
+      if (!p || p.active === false) return;
+      if (p.type !== 'b2g1') return;
+      const bc = (p.barcode === null || p.barcode === undefined) ? '' : String(p.barcode);
+      const idxs = [];
+      for (let i = 0; i < list.length; i++) {
+        if (remaining[i] <= 0) continue;
+        if (bc === '' || list[i].barcode === bc) idxs.push(i);
+      }
+      if (idxs.length === 0) return;
+      let count = 0;
+      let minPrice = Infinity;
+      idxs.forEach(function (i) {
+        count += remaining[i];
+        if (list[i].unit_price < minPrice) minPrice = list[i].unit_price;
+      });
+      const groups = Math.floor(count / 3);
+      if (groups <= 0) return;
+      if (!isFinite(minPrice)) minPrice = 0;
+      const amount = minPrice * groups;
+      let used = groups * 3;
+      for (let k = 0; k < idxs.length && used > 0; k++) {
+        const take = Math.min(remaining[idxs[k]], used);
+        remaining[idxs[k]] -= take;
+        used -= take;
+      }
+      applied.push({ id: p.id, name: p.name, amount: amount });
+      total += amount;
+    });
+
+    if (total > subtotal) total = subtotal;
+    if (total < 0) total = 0;
+    return { amount: Math.round(total), applied: applied };
+  }
+
+  function preorderTransition(order, action, today) {
+    const src = (order && typeof order === 'object') ? order : {};
+    const o = {};
+    for (const k in src) {
+      if (Object.prototype.hasOwnProperty.call(src, k)) o[k] = src[k];
+    }
+    const st = src.status;
+    const a = String(action);
+
+    if (a === 'arrive') {
+      if (st !== 'ordered') throw new Error('非法狀態轉換：' + String(st) + ' 不可執行 arrive');
+      o.status = 'arrived';
+      o.arrivedDate = today;
+      return o;
+    }
+    if (a === 'pick') {
+      if (st !== 'arrived') throw new Error('非法狀態轉換：' + String(st) + ' 不可執行 pick');
+      o.status = 'picked';
+      return o;
+    }
+    if (a === 'cancel') {
+      if (st !== 'ordered' && st !== 'arrived') throw new Error('非法狀態轉換：' + String(st) + ' 不可執行 cancel');
+      o.status = 'cancelled';
+      return o;
+    }
+    throw new Error('未知動作：' + a);
+  }
+
+  function can(role, action) {
+    if (role === 'admin') return true;
+    if (role !== 'staff') return false;
+    return STAFF_DENIED.indexOf(String(action)) === -1;
+  }
+
+  function checkoutAdjust(input) {
+    const inp = (input && typeof input === 'object') ? input : {};
+    const settings = (inp.settings && typeof inp.settings === 'object') ? inp.settings : {};
+    const subtotal = Math.max(0, Math.round(toNum(inp.subtotal, 0)));
+    let rate = toNum(inp.discountRate, 0);
+    if (!isFinite(rate)) rate = 0;
+    if (rate < 0) rate = 0;
+    if (rate > 1) rate = 1;
+
+    const afterDiscount = Math.round(subtotal * (1 - rate));
+    const promo = promoDiscount(inp.items, inp.promos);
+    const promoAmount = Math.max(0, Math.round(toNum(promo.amount, 0)));
+    const afterPromo = Math.max(0, afterDiscount - promoAmount);
+    const redeem = redeemPoints(inp.memberPoints, inp.wantPoints, afterPromo, settings);
+    const pointsAmount = Math.max(0, Math.round(toNum(redeem.amount, 0)));
+    const total = Math.max(0, afterPromo - pointsAmount);
+    const earned = earnPoints(total, settings);
+
+    return {
+      afterDiscount: afterDiscount,
+      promoAmount: promoAmount,
+      promoApplied: promo.applied,
+      pointsUsed: redeem.points,
+      pointsAmount: pointsAmount,
+      total: total,
+      earned: earned
+    };
+  }
+
+  return {
+    validTaxId: validTaxId,
+    nextInvoiceNo: nextInvoiceNo,
+    earnPoints: earnPoints,
+    redeemPoints: redeemPoints,
+    promoDiscount: promoDiscount,
+    preorderTransition: preorderTransition,
+    can: can,
+    checkoutAdjust: checkoutAdjust
+  };
+})();
+
+if (typeof module !== 'undefined') module.exports = FF_A;
+/* FF_B 作者：AMD Qwen4 */
+const FF_B=(()=>{const P='twBookPos';
+function collectBackup(store,nowIso){const data={};if(store&&typeof store==='object'){for(const k of Object.keys(store)){if(k.indexOf(P)===0)data[k]=store[k];}}
+return {app:'tw-book-pos',version:1,exportedAt:nowIso,data};}
+function validateBackup(obj){if(!obj||typeof obj!=='object'||Array.isArray(obj))return {ok:false,error:'備份格式必須是物件'};
+if(obj.app!=='tw-book-pos')return {ok:false,error:'app 欄位不正確'};
+const d=obj.data;if(!d||typeof d!=='object'||Array.isArray(d))return {ok:false,error:'data 欄位不正確'};
+const keys=[];for(const k of Object.keys(d)){if(k.indexOf(P)!==0)return {ok:false,error:'data 含非 twBookPos 鍵: '+k};
+if(typeof d[k]!=='string')return {ok:false,error:'值必須為字串: '+k};keys.push(k);}
+return {ok:true,keys};}
+function transferStock(catalog,warehouses,t){if(!catalog||!catalog[t.barcode])throw new Error('商品不存在');
+const ws=warehouses||[];const from=ws.find(w=>w.id===t.fromId);const to=ws.find(w=>w.id===t.toId);
+if(!from)throw new Error('來源倉庫不存在');if(!to)throw new Error('目標倉庫不存在');
+if(t.fromId===t.toId)throw new Error('來源與目標倉庫不可相同');
+const q=t.qty;if(!Number.isInteger(q)||q<=0)throw new Error('數量必須為正整數');
+const c=catalog[t.barcode];const by=Object.assign({},c.stockByWh||{});
+let sum=0;for(const k of Object.keys(by))sum+=by[k];
+const unalloc=(c.stock||0)-sum;const first=ws[0]?ws[0].id:null;
+const avail=(t.fromId===first)?(by[t.fromId]||0)+Math.max(unalloc,0):(by[t.fromId]||0);
+if(avail<q)throw new Error('來源倉可用量不足');
+const nc=JSON.parse(JSON.stringify(catalog));const n=nc[t.barcode];n.stockByWh=n.stockByWh||{};
+n.stockByWh[t.fromId]=(n.stockByWh[t.fromId]||0)-q;if(n.stockByWh[t.fromId]<=0)delete n.stockByWh[t.fromId];
+n.stockByWh[t.toId]=(n.stockByWh[t.toId]||0)+q;
+return {catalog:nc,record:{barcode:t.barcode,title:c.title,fromId:t.fromId,toId:t.toId,qty:q}};}
+function purchaseSuggestions(catalog){const out=[];if(!catalog)return out;
+for(const b of Object.keys(catalog)){const p=catalog[b];const s=(p.safetyStock==null?3:p.safetyStock);
+if((p.stock||0)<=s)out.push({barcode:b,title:p.title,stock:p.stock||0,safetyStock:s,suggestQty:Math.max(s*2-(p.stock||0),s)});}
+return out.sort((a,b)=>a.stock-b.stock);}
+function grossProfit(sales,catalog,month){let revenue=0,cost=0,noCostCount=0;
+(sales||[]).forEach(s=>{if(month&&String(s.date||'').slice(0,7)!==month)return;
+revenue+=Number(s.total)||0;(s.items||[]).forEach(it=>{const c=catalog&&catalog[it.barcode];
+if(c&&c.cost!=null)cost+=(Number(it.qty)||0)*Number(c.cost);else{noCostCount++;cost+=(Number(it.qty)||0)*Number(it.unit_price)||0;}});});
+const r=Math.round(revenue),co=Math.round(cost),pr=r-co;
+return {revenue:r,cost:co,profit:pr,margin:r?pr/r:0,noCostCount};}
+function customerRanking(sales){const m={};(sales||[]).forEach(s=>{const n=(s.customerName&&String(s.customerName).trim())||'一般客戶';
+if(!m[n])m[n]={name:n,count:0,total:0};m[n].count++;m[n].total+=Number(s.total)||0;});
+return Object.keys(m).map(k=>m[k]).sort((a,b)=>b.total-a.total);}
+function receivableAging(receivables,today){const b={'0-30':{count:0,amount:0},'31-60':{count:0,amount:0},'61-90':{count:0,amount:0},'90+':{count:0,amount:0}};
+let total=0;const t0=Date.parse(today);
+(receivables||[]).forEach(r=>{const bal=Number(r.balance)||0;if(bal<=0)return;
+let d=Math.floor((t0-Date.parse(r.date))/86400000);if(!isFinite(d))d=0;
+const k=d<=30?'0-30':d<=60?'31-60':d<=90?'61-90':'90+';b[k].count++;b[k].amount+=bal;total+=bal;});
+return {buckets:b,total};}
+function labelData(product,barcode,copies){const n=Number(copies);if(!Number.isInteger(n)||n<1||n>100)throw new Error('copies 必須為 1~100 整數');
+const out=[];for(let i=0;i<n;i++)out.push({title:product?product.title:'',price:product?product.price:0,barcode});return out;}
+return {collectBackup,validateBackup,transferStock,purchaseSuggestions,grossProfit,customerRanking,receivableAging,labelData};})();
+if(typeof module!=='undefined')module.exports=FF_B;
+/* FF_UI 作者：Kilo nemotron-3.5-lightning:free（PM 修 name->id） */
+const FF_UI = (() => {
+function adminTabsHtml() {
+  return `<div class="tab" data-tab="members">會員/促銷</div>
+<div class="tab" data-tab="preorders">客訂</div>
+<div class="tab" data-tab="warehouses">倉庫/調撥</div>
+<div class="tab" data-tab="labels">標籤/採購</div>
+<div class="tab" data-tab="system">系統</div>`;
+}
+
+function adminPanelsHtml() {
+  const membersForm = `<form>
+    <label>ffMemberName: <input type="text" id="ffMemberName"></label>
+    <label>ffMemberPhone: <input type="text" id="ffMemberPhone"></label>
+    <label>ffMemberPoints: <input type="number" id="ffMemberPoints"></label>
+    <input type="hidden" id="ffMemberEditId">
+    <button type="button" class="btn btn-small" id="ffMemberSaveBtn">儲存會員</button>
+  </form>
+  <tbody id="ffMemberBody">
+    <tr><td>姓名</td><td>電話</td><td>點數</td><td>操作</td></tr>
+  </tbody>`;
+
+  const membersPromoForm = `<form>
+    <label>ffPromoName: <input type="text" id="ffPromoName"></label>
+    <label>ffPromoType: <select id="ffPromoType"><option>滿額折扣</option><option>買二送一</option></select></label>
+    <label>ffPromoThreshold: <input type="number" id="ffPromoThreshold"></label>
+    <label>ffPromoOff: <input type="number" id="ffPromoOff"></label>
+    <label>ffPromoBarcode: <input type="text" id="ffPromoBarcode"></label>
+    <button type="button" class="btn btn-small" id="ffPromoSaveBtn">儲存促銷</button>
+  </form>
+  <tbody id="ffPromoBody">
+    <tr><td>名稱</td><td>型態</td><td>門檻</td><td>折抵</td><td>條碼</td><td>操作</td></tr>
+  </tbody>`;
+
+  const pointsRule = `<form>
+    <label>ffPointsPerDollar: <input type="number" id="ffPointsPerDollar"></label>
+    <label>ffPointValue: <input type="number" id="ffPointValue"></label>
+    <button type="button" class="btn btn-small" id="ffPointsSaveBtn">儲存點數規則</button>
+  </form>`;
+
+  const preorderForm = `<form>
+    <label>ffPreCustomer: <input type="text" id="ffPreCustomer"></label>
+    <label>ffPrePhone: <input type="text" id="ffPrePhone"></label>
+    <label>ffPreBarcode: <input type="text" id="ffPreBarcode"></label>
+    <label>ffPreTitle: <input type="text" id="ffPreTitle"></label>
+    <label>ffPreQty: <input type="number" id="ffPreQty"></label>
+    <label>ffPrePrice: <input type="number" id="ffPrePrice"></label>
+    <button type="button" class="btn btn-small" id="ffPreSaveBtn">建立客訂</button>
+  </form>
+  <div id="ffPreNotify">待通知區</div>
+  <tbody id="ffPreBody">
+    <tr><td>日期</td><td>客戶</td><td>書名</td><td>數量</td><td>狀態</td><td>操作</td></tr>
+  </tbody>`;
+
+  const warehouseForm = `<form>
+    <label>ffWhName: <input type="text" id="ffWhName"></label>
+    <button type="button" class="btn btn-small" id="ffWhSaveBtn">新增倉庫</button>
+  </form>
+  <div id="ffWhList">倉庫清單</div>`;
+
+  const transferForm = `<form>
+    <label>ffTrProduct: <select id="ffTrProduct"></select></label>
+    <label>ffTrFrom: <select id="ffTrFrom"></select></label>
+    <label>ffTrTo: <select id="ffTrTo"></select></label>
+    <label>ffTrQty: <input type="number" id="ffTrQty"></label>
+    <button type="button" class="btn btn-small" id="ffTrSaveBtn">執行調撥</button>
+  </form>
+  <tbody id="ffTrBody">
+    <tr><td>日期</td><td>商品</td><td>來源</td><td>目的</td><td>數量</td></tr>
+  </tbody>`;
+
+  const labelForm = `<form>
+    <label>ffLabelProduct: <select id="ffLabelProduct"></select></label>
+    <label>ffLabelCopies: <input type="number" id="ffLabelCopies"></label>
+    <button type="button" class="btn btn-small" id="ffLabelPrintBtn">列印標籤</button>
+  </form>
+  <small>條紋為模擬圖形</small>`;
+
+  const purchaseListDiv = `<div id="ffPurchaseList">採購建議清單</div>
+  <button class="btn btn-small" id="ffPurchaseCopyBtn">複製清單</button>`;
+
+  const roleBox = `<div id="ffRoleBox">目前角色
+    <input type="text" id="ffAdminPassword">
+    <button class="btn btn-small" id="ffSetPasswordBtn">設定密碼</button>
+    <button class="btn btn-small" id="ffToStaffBtn">切換店員</button>
+    <button class="btn btn-small" id="ffToAdminBtn">切換管理員</button>
+  </div>`;
+
+  const invoiceSetup = `<div>
+    <label>ffInvoicePrefix: <input type="text" id="ffInvoicePrefix"></label>
+    <label>ffInvoiceNext: <input type="number" id="ffInvoiceNext"></label>
+    <button class="btn btn-small" id="ffInvoiceSaveBtn">儲存</button>
+  </div>`;
+
+  const backupSection = `<div>
+    <button class="btn btn-small" id="ffBackupExportBtn">匯出備份</button>
+    <input type="file" id="ffBackupFile">
+    <button class="btn btn-small" id="ffBackupImportBtn">匯入還原</button>
+    <small>還原會覆蓋</small>
+  </div>`;
+
+  return `<div id="panel-members" class="tab-panel card">${membersForm}${membersPromoForm}${pointsRule}</div>
+<div id="panel-preorders" class="tab-panel card">${preorderForm}</div>
+<div id="panel-warehouses" class="tab-panel card">${warehouseForm}${transferForm}</div>
+<div id="panel-labels" class="tab-panel card">${labelForm}${purchaseListDiv}</div>
+<div id="panel-system" class="tab-panel card">${roleBox}${invoiceSetup}${backupSection}</div>`;
+}
+
+function checkoutExtrasHtml() {
+  return `<label>掃描槍模式: <input type="checkbox" id="ffScannerMode"></label>
+  <label>會員: 
+    <select id="ffMemberSelect">
+      <option value="">非會員</option>
+    </select>
+    <span id="ffMemberPointsText"></span>
+  </label>
+  <label>折抵點數: <input type="number" id="ffRedeemPoints" min="0" value="0"></label>
+  <label>統一編號: <input type="text" id="ffTaxId" maxlength="8"></label>
+  <label>載具/備註: <input type="text" id="ffCarrier"></label>
+  <label>客訂取書: 
+    <select id="ffPreorderSelect">
+      <option value="">無</option>
+    </select>
+  </label>
+  <div id="ffPromoText"></div>`;
+}
+
+function reportsExtraHtml() {
+  return `<button class="btn" id="ffReportExtraBtn">產生毛利/排行/帳齡</button>
+  <div id="ffReportExtraResult"></div>`;
+}
+
+return {
+  adminTabsHtml,
+  adminPanelsHtml,
+  checkoutExtrasHtml,
+  reportsExtraHtml
+};
+})();
+if (typeof module!=='undefined') module.exports=FF_UI;
+/* ===== 全功能前台整合層（FULL-FEATURES-SPEC.md）作者：三多利 PM =====
+   模組作者：FF_A NVIDIA Qwen4；FF_B AMD Qwen4；FF_UI Kilo lightning:free */
+(function(){
+  const $=id=>document.getElementById(id);
+  const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||JSON.stringify(d))}catch(_){return d}};
+  const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}};
+  const esc=s=>escapeHtml(String(s==null?'':s));
+
+  const checkoutBtn=$('checkoutBtn');
+  if(checkoutBtn) checkoutBtn.insertAdjacentHTML('beforebegin',FF_UI.checkoutExtrasHtml());
+  const scannerLabel=document.querySelector('label:has(#ffScannerMode)');
+  const headerActions=document.querySelector('.header-actions');
+  if(scannerLabel&&headerActions) headerActions.appendChild(scannerLabel);
+
+  function ffMembers(){ return load('twBookPosMembersV1',[]); }
+  function ffRefreshSelectors(){
+    const sel=$('ffMemberSelect'); if(sel){ const cur=sel.value;
+      sel.innerHTML='<option value="">非會員</option>'+ffMembers().map(m=>`<option value="${m.id}">${esc(m.name)}（${m.points||0} 點）</option>`).join('');
+      sel.value=cur; ffMemberText(); }
+    const pre=$('ffPreorderSelect'); if(pre){ const cur=pre.value;
+      const arrived=load('twBookPosPreordersV1',[]).filter(p=>p.status==='arrived');
+      pre.innerHTML='<option value="">無客訂取書</option>'+arrived.map(p=>`<option value="${p.id}">${esc(p.customer)}《${esc(p.title)}》x${p.qty}</option>`).join('');
+      pre.value=cur; }
+  }
+  function ffMemberText(){ const sel=$('ffMemberSelect'); const m=ffMembers().find(x=>x.id===(sel&&sel.value));
+    if($('ffMemberPointsText')) $('ffMemberPointsText').textContent=m?('目前點數 '+ (m.points||0)):'';
+    return m||null; }
+  window.ffCheckoutInput=function(subtotal,items){
+    const member=ffMemberText();
+    return {member, promos:load('twBookPosPromosV1',[]),
+      settings:Object.assign({pointsPerDollar:100,pointValue:1},load('twBookPosSettingsV1',{})),
+      memberPoints:member?(member.points||0):0,
+      wantPoints:Math.max(0,Number(($('ffRedeemPoints')||{}).value)||0)};
+  };
+  window.ffAfterCheckout=function(adj,saleId,total){
+    const member=ffMemberText();
+    if(member){ const ms=ffMembers(); const m=ms.find(x=>x.id===member.id);
+      if(m){ m.points=Math.max(0,(m.points||0)-adj.pointsUsed)+adj.earned; save('twBookPosMembersV1',ms); } }
+    /* 發票流水號（本機模擬） */
+    const st=Object.assign({invoicePrefix:'AB',invoiceNext:1},load('twBookPosSettingsV1',{}));
+    const inv=FF_A.nextInvoiceNo(st); save('twBookPosSettingsV1',inv.settings);
+    const taxId=(($('ffTaxId')||{}).value||'').trim();
+    const invoices=load('twBookPosInvoicesV1',[]);
+    invoices.push({id:'INV'+Date.now().toString(36),saleId,date:taipeiDateKey(),invoiceNo:inv.invoiceNo,taxId,total});
+    save('twBookPosInvoicesV1',invoices);
+    /* 客訂取書標記 */
+    const preSel=$('ffPreorderSelect');
+    if(preSel&&preSel.value){ const ps=load('twBookPosPreordersV1',[]); const i=ps.findIndex(p=>p.id===preSel.value);
+      if(i>=0){ try{ps[i]=FF_A.preorderTransition(ps[i],'pick',taipeiDateKey()); save('twBookPosPreordersV1',ps);}catch(_){} } }
+    ffRefreshSelectors();
+    return {invoiceNo:inv.invoiceNo,taxId,carrier:(($('ffCarrier')||{}).value||'').trim(),
+      memberId:member?member.id:'',memberName:member?member.name:'',
+      promoAmount:adj.promoAmount,pointsUsed:adj.pointsUsed,pointsEarned:adj.earned};
+  };
+
+  /* 掃描槍連續掃碼模式 */
+  const scanner=$('ffScannerMode'); const barcodeInput=$('barcodeInput');
+  function scannerOn(){ return scanner&&scanner.checked; }
+  if(scanner) scanner.addEventListener('change',()=>{ if(scannerOn()&&barcodeInput) barcodeInput.focus(); });
+  if(barcodeInput) barcodeInput.addEventListener('blur',()=>{
+    if(!scannerOn())return;
+    setTimeout(()=>{ const a=document.activeElement;
+      const tag=a&&a.tagName;
+      if(tag!=='INPUT'&&tag!=='SELECT'&&tag!=='TEXTAREA') barcodeInput.focus(); },150);
+  });
+  if(checkoutBtn) checkoutBtn.addEventListener('click',()=>{
+    setTimeout(()=>{ if(scannerOn()&&barcodeInput) barcodeInput.focus(); },300);
+  });
+
+  /* 統編驗證擋結帳（capture 先於原結帳） */
+  if(checkoutBtn) checkoutBtn.addEventListener('click',e=>{
+    const taxId=(($('ffTaxId')||{}).value||'').trim();
+    if(taxId&&!FF_A.validTaxId(taxId)){ e.stopImmediatePropagation(); e.preventDefault();
+      showStatus('統一編號檢查碼錯誤，請確認','invalid'); }
+  },true);
+
+  const memberSel=$('ffMemberSelect');
+  if(memberSel) memberSel.addEventListener('change',()=>{ffMemberText();renderCart();});
+  const redeem=$('ffRedeemPoints'); if(redeem) redeem.addEventListener('input',renderCart);
+  const preSel=$('ffPreorderSelect');
+  if(preSel) preSel.addEventListener('change',()=>{
+    const p=load('twBookPosPreordersV1',[]).find(x=>x.id===preSel.value); if(!p)return;
+    if(p.barcode&&demoProducts[p.barcode]){ cart.add(p.barcode,p.qty); showStatus('客訂商品已加入購物車','valid'); }
+    else showStatus('客訂條碼尚未建檔，請先快速建檔：'+(p.barcode||p.title),'invalid');
+  });
+  window.addEventListener('storage',e=>{
+    if(['twBookPosMembersV1','twBookPosPromosV1','twBookPosPreordersV1'].includes(e.key)){ ffRefreshSelectors(); renderCart(); }
+  });
+  ffRefreshSelectors();
+})();
+
+</script>
 </body>
 </html>

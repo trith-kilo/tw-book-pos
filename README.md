@@ -76,3 +76,37 @@ print(POS.daily_summary(pos))
 `twBookPosSuppliersV1`、`twBookPosPurchaseOrdersV1`、`twBookPosSupplierReturnsV1`、
 `twBookPosLedgerV1`、`twBookPosStocktakesV1`、`twBookPosCustomersV1`、
 `twBookPosReceivablesV1`、`twBookPosSalesReturnsV1`。
+
+## 新增書籍/雜誌（2026-12-18，作者：三多利）
+
+規格長腳本見 `ADD-BOOK-MAGAZINE-SPEC.md`。後台 `admin.html` 新增「新增書籍/雜誌」分頁：
+
+- 新增書籍：ISBN 自動判斷台灣書（978-957/986/626）、檢查碼驗證、ISBN-10 自動轉 13；
+  書名、作者、出版社、分類/書系、定價、售價（未填帶定價）、成本、庫存、安全庫存、倉位；
+  封面上傳縮圖（寬 240px JPEG）base64 內嵌，或填圖片 URL（上傳優先）。
+- 新增雜誌：977 條碼＋2 位期數附加碼分期建檔（key 如 `9770317847001+12`，與 `+01` 分開），
+  刊名、期數、出版年月、定價/售價/成本、庫存、安全庫存、倉位、封面。
+- 批次新增：多行貼上，一行一筆，支援只有 ISBN、`ISBN,書名,售價,庫存`、
+  `977...+期數,刊名,售價,庫存`；逐行驗證，失敗不中斷整批並列出原因。
+- 重複條碼擋下不覆蓋，提示並可一鍵跳到商品管理編輯既有；初始庫存寫入異動台帳。
+- 前台 `index.html` 掃新書直接銷售；雜誌輸入條碼+期數辨識該期，只輸入主碼會提示已建檔期數；
+  後台在另一分頁建檔後前台自動同步（storage 事件），商品卡顯示作者/出版社/分類/出版年月。
+- 資料仍存共用 `twBookPosCatalogV1`，新欄位為附加欄位，舊資料相容；24 張內嵌封面保留。
+
+## 全功能版（2026-12-18，QQK 分工）
+
+規格長腳本見 `FULL-FEATURES-SPEC.md`。分工：FF_A 營運/銷售邏輯（統編驗證、發票流水號、
+會員點數、促銷、客訂狀態、權限）👹 NVIDIA Qwen4；FF_B 倉管/報表邏輯（備份還原驗證、
+調撥、採購建議、毛利、客戶排行、應收帳齡、標籤）🦸 AMD Qwen4；FF_UI 介面 HTML
+🦍 Kilo nemotron-3.5-lightning:free；三多利 PM 整合與驗證。
+
+- 營運：資料備份匯出/匯入還原（全部 twBookPos key）、掃描槍連續掃碼模式、
+  電子發票字軌流水號與統一編號檢查碼（本機模擬，未介接財政部）、
+  使用者權限（管理員密碼雜湊、店員看不到成本與刪除、不可還原）。
+- 銷售：會員管理與點數累點/折抵、促銷（滿額折扣、買二送一自動套用）、
+  預訂/客訂書（建單、到貨待通知、取書結帳自動標記）。
+- 倉管進階：多倉庫/分店調撥（扣加各倉庫存、總量不變、寫台帳）、
+  條碼標籤列印（條紋為模擬圖形）、低庫存採購建議清單。
+- 報表：毛利分析、客戶銷售排行、應收帳齡（後台報表分頁）。
+- 新增 key：Members/Promos/Preorders/Warehouses/Transfers/Settings/Invoices V1，
+  舊資料相容，24 張內嵌封面與新增書籍/雜誌功能保留。
