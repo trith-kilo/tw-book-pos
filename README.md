@@ -56,3 +56,23 @@ print(POS.daily_summary(pos))
 - 建檔售價用**定價**（博客來優惠價為 95 折、一本 9 折，定價 = 優惠價 ÷ 折扣）。
 - 庫存預設每本 10，非實際庫存，請在後台進貨/編輯調整。
 - 合併邏輯安全：預設商品先載入，瀏覽器 localStorage `twBookPosCatalogV1` 已建檔資料同條碼時覆蓋預設（售價/庫存以使用者資料為準），不會被預設洗掉；新書會自動出現在既有使用者的清單。注意：刪除預設商品後重新整理會再出現（既有 demo 商品相同行為）。
+- 封面圖：24 本全數補齊，來源 ec.ibrain.com.tw 知識達文化書系頁（AdminSeries 行政書系、Real_Estate 地王系列、Civil_TrustLaw、LandRegulations），2026-12-17 逐一驗證 HTTP 200；`books-knowder.json` 每本含 `cover` 與 `cover_source`。櫃檯商品卡顯示封面、後台商品清單顯示縮圖，載入失敗顯示書名佔位不破版。
+
+封面圖已下載縮圖（寬240px JPEG）以 base64 內嵌於 index.html/admin.html，不依賴外部圖片；原始 URL 來源保留於 books-knowder.json。舊本機資料缺封面或外部URL封面會自動補內嵌封面，不覆蓋售價庫存。
+
+## 倉管功能（2026-12-17，作者：三多利）
+
+規格見 `WAREHOUSE-SPEC.md`。後台 `admin.html` 新增分頁：供應商、進貨單
+（建單不加庫存、驗收才入庫、成本 = 定價 × 進貨折數）、退貨（退回供應商/
+瑕疵品扣庫存、銷貨退回加回庫存）、盤點（實盤差異調整）、異動台帳
+（進/銷/退/盤點全紀錄）、客戶（批發折扣、應收帳款與收款）、報表
+（進銷存月報、暢銷排行、庫存金額）。商品新增成本/安全庫存/倉位欄位，
+低庫存依安全庫存提醒；儀表板加庫存金額與應收總額；銷售紀錄可逐筆列印銷貨單。
+
+前台 `index.html` 結帳可選客戶（自動帶批發折扣），新增賒帳付款；
+選客戶以賒帳/信用卡結帳自動產生應收帳款，結帳逐項寫異動台帳。
+
+新增 localStorage key（twBookPos 前綴，舊資料相容不覆蓋）：
+`twBookPosSuppliersV1`、`twBookPosPurchaseOrdersV1`、`twBookPosSupplierReturnsV1`、
+`twBookPosLedgerV1`、`twBookPosStocktakesV1`、`twBookPosCustomersV1`、
+`twBookPosReceivablesV1`、`twBookPosSalesReturnsV1`。

@@ -1,7 +1,7 @@
 {
   "publisher": "知識達文化",
   "source": "https://www.books.com.tw/web/sys_puballb/books/?pubid=knowder",
-  "note": "售價使用定價（博客來優惠價除以折扣四捨五入）；庫存為預設值 10，非實際庫存，請在後台進貨/編輯調整。ISBN 經博客來/三民/華通等書店頁面查證，24 本全數查到。",
+  "note": "售價使用定價（博客來優惠價除以折扣四捨五入）；庫存為預設值 10，非實際庫存，請在後台進貨/編輯調整。ISBN 經博客來/三民/華通等書店頁面查證，24 本全數查到。 封面圖來源 ec.ibrain.com.tw（AdminSeries 行政書系、Real_Estate 地王系列等），2026-12-17 驗證 HTTP 200。",
   "default_stock": 10,
   "books": [
     {
@@ -14,7 +14,9 @@
       "publication_date": "2026-10-08",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/Real_Estate/images/68MC100601.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "民法概要學霸筆記書",
@@ -26,7 +28,9 @@
       "publication_date": "2026-09-23",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/Real_Estate/images/68MC200301.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "決戰30天—不動產經紀相關法規概要",
@@ -38,7 +42,9 @@
       "publication_date": "2026-04-01",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/Real_Estate/images/68MC230202.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "決戰30天─不動產估價概要",
@@ -50,7 +56,9 @@
       "publication_date": "2026-03-31",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/Real_Estate/images/68MC230102.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "土地法規(概要)(包括土地登記)學霸筆記書",
@@ -62,7 +70,9 @@
       "publication_date": "2026-01-14",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/68MG101901.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "民法概要與信託法概要學霸筆記書",
@@ -74,7 +84,9 @@
       "publication_date": "2025-11-27",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/Civil_TrustLaw/images/68MC100502.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "土地法規學霸筆記書",
@@ -86,7 +98,9 @@
       "publication_date": "2025-10-14",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/LandRegulations/images/68MC100103.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "公共人力資源管理(概要)狂作題本",
@@ -98,7 +112,9 @@
       "publication_date": "2025-10-07",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/68MG102802.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "不動產估價概要學霸筆記書",
@@ -110,7 +126,9 @@
       "publication_date": "2025-09-05",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/Real_Estate/images/68MC200502.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "土地稅法規學霸筆記書",
@@ -122,7 +140,9 @@
       "publication_date": "2025-08-06",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/Real_Estate/images/68MC100203.jpg",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "不動產估價概要狂作題本",
@@ -134,7 +154,9 @@
       "publication_date": "2025-06-16",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/Real_Estate/images/68MC210101.jpg",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "土地法與土地相關稅法概要學霸筆記書",
@@ -146,7 +168,9 @@
       "publication_date": "2025-05-12",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/Real_Estate/images/68MC200101.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "社會學狂作題本",
@@ -158,7 +182,9 @@
       "publication_date": "2025-04-15",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/68MG102301.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "公共政策狂作題本",
@@ -170,7 +196,9 @@
       "publication_date": "2024-06-24",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/68MG102102.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "政治學(概要)學霸筆記書",
@@ -182,7 +210,9 @@
       "publication_date": "2024-06-01",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/68MG101202.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "政治學(概要)狂作題本",
@@ -194,7 +224,9 @@
       "publication_date": "2024-06-12",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/68MG102502.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "憲法狂作題本",
@@ -206,7 +238,9 @@
       "publication_date": "2023-11-30",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/1211086_book1.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "行政學(概要)圖說關聯記憶",
@@ -218,7 +252,9 @@
       "publication_date": "2023-03-27",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/68MG100302.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "行政法(概要)學霸筆記書",
@@ -230,7 +266,9 @@
       "publication_date": "2023-03-03",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/68MG101501.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "現行考銓制度(概要)學霸筆記書",
@@ -242,7 +280,9 @@
       "publication_date": "2022-08-09",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/1107086_book_one_1.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "公共政策圖說關聯記憶",
@@ -254,7 +294,9 @@
       "publication_date": "2022-05-18",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/1107086_book_memory_2.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "公共管理(概要)圖說關聯記憶",
@@ -266,7 +308,9 @@
       "publication_date": "2022-05-09",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/1107086_book_memory_1.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "公共管理(概要)學霸筆記書",
@@ -278,7 +322,9 @@
       "publication_date": "2022-01-27",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/1107086_book_one_2.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     },
     {
       "title": "民法總則圖說關聯記憶",
@@ -290,7 +336,9 @@
       "publication_date": "2021-09-07",
       "publisher": "知識達文化",
       "type": "book",
-      "default_stock": 10
+      "default_stock": 10,
+      "cover": "https://ec.ibrain.com.tw/Books/AdminSeries/images/1107086_book_memory_3.png",
+      "cover_source": "ec.ibrain.com.tw 知識達文化書系頁"
     }
   ]
 }
