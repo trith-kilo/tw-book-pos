@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>台灣圖書雜誌 POS 系統</title>
+  <title>知識達文化圖書銷售系統</title>
   <style>
     :root {
       --bg: #f8f9fa;
@@ -471,7 +471,7 @@
 </head>
 <body>
   <div class="container">
-    <h1>台灣圖書雜誌 POS 系統</h1>
+    <h1>知識達文化圖書銷售系統</h1>
     <p class="subtitle">條碼掃描結帳系統 | 繁體中文介面</p>
 
     <!-- Header actions -->
@@ -546,7 +546,7 @@
     <!-- Receipt -->
     <div class="receipt-section" id="receiptSection" style="display: none;">
       <div class="receipt-header">
-        <h2>繁體中文收據</h2>
+        <h2>知識達文化</h2>
         <div class="small" id="receiptTime"></div>
       </div>
       <div class="receipt-items" id="receiptItems">
@@ -665,6 +665,31 @@
 
     // Catalog: demo defaults plus items saved in this browser
     const defaultProducts = {
+      // 知識達文化圖書（定價售價，庫存預設10；詳見 books-knowder.json）
+      '9786269316106': { id: '9786269316106', title: '土地登記實務學霸筆記書', price: 650, stock: 10, type: 'book' },
+      '9786269316113': { id: '9786269316113', title: '民法概要學霸筆記書', price: 580, stock: 10, type: 'book' },
+      '9786269982882': { id: '9786269982882', title: '決戰30天—不動產經紀相關法規概要', price: 500, stock: 10, type: 'book' },
+      '9786269982875': { id: '9786269982875', title: '決戰30天─不動產估價概要', price: 500, stock: 10, type: 'book' },
+      '9786269982868': { id: '9786269982868', title: '土地法規(概要)(包括土地登記)學霸筆記書', price: 550, stock: 10, type: 'book' },
+      '9786269982851': { id: '9786269982851', title: '民法概要與信託法概要學霸筆記書', price: 600, stock: 10, type: 'book' },
+      '9786269982837': { id: '9786269982837', title: '土地法規學霸筆記書', price: 600, stock: 10, type: 'book' },
+      '9786269982844': { id: '9786269982844', title: '公共人力資源管理(概要)狂作題本', price: 650, stock: 10, type: 'book' },
+      '9786269982820': { id: '9786269982820', title: '不動產估價概要學霸筆記書', price: 550, stock: 10, type: 'book' },
+      '9786269982813': { id: '9786269982813', title: '土地稅法規學霸筆記書', price: 600, stock: 10, type: 'book' },
+      '9786269870783': { id: '9786269870783', title: '不動產估價概要狂作題本', price: 550, stock: 10, type: 'book' },
+      '9786269870769': { id: '9786269870769', title: '土地法與土地相關稅法概要學霸筆記書', price: 650, stock: 10, type: 'book' },
+      '9786269870776': { id: '9786269870776', title: '社會學狂作題本', price: 500, stock: 10, type: 'book' },
+      '9786269870714': { id: '9786269870714', title: '公共政策狂作題本', price: 550, stock: 10, type: 'book' },
+      '9786269870707': { id: '9786269870707', title: '政治學(概要)學霸筆記書', price: 380, stock: 10, type: 'book' },
+      '9786269726691': { id: '9786269726691', title: '政治學(概要)狂作題本', price: 500, stock: 10, type: 'book' },
+      '9786269726639': { id: '9786269726639', title: '憲法狂作題本', price: 680, stock: 10, type: 'book' },
+      '9786269726608': { id: '9786269726608', title: '行政學(概要)圖說關聯記憶', price: 600, stock: 10, type: 'book' },
+      '9789860669190': { id: '9789860669190', title: '行政法(概要)學霸筆記書', price: 680, stock: 10, type: 'book' },
+      '9789860669183': { id: '9789860669183', title: '現行考銓制度(概要)學霸筆記書', price: 450, stock: 10, type: 'book' },
+      '9789860669152': { id: '9789860669152', title: '公共政策圖說關聯記憶', price: 400, stock: 10, type: 'book' },
+      '9789860669169': { id: '9789860669169', title: '公共管理(概要)圖說關聯記憶', price: 480, stock: 10, type: 'book' },
+      '9789860669138': { id: '9789860669138', title: '公共管理(概要)學霸筆記書', price: 480, stock: 10, type: 'book' },
+      '9789860669114': { id: '9789860669114', title: '民法總則圖說關聯記憶', price: 450, stock: 10, type: 'book' },
       '9789572899007': {
         id: '9789572899007',
         title: 'python程式設計',
@@ -907,7 +932,7 @@
 
       let receiptHtml = `
         <div>
-          <h2 class="receipt-header">台灣圖書雜誌</h2>
+          <h2 class="receipt-header">知識達文化</h2>
           <div class="small">${timeStr}</div>
         </div>
       `;

@@ -52,7 +52,7 @@ class TestSale(unittest.TestCase):
         self.assertEqual(self.pos.get_product("9789572899007")["stock"], 3)
         self.assertEqual(self.pos.get_product("9770317847001+12")["stock"], 9)
         receipt = POS.receipt_text(sale)
-        self.assertIn("台灣圖書雜誌", receipt)
+        self.assertIn("知識達文化", receipt)
         self.assertIn("792", receipt)
         summary = POS.daily_summary(self.pos)
         self.assertEqual(summary["count"], 1)

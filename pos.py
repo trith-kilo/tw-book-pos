@@ -128,7 +128,7 @@ class POS(Catalog):
     def receipt_text(sale: dict) -> str:
         """依 sale 字典產生繁體中文收據字串。"""
         lines: list[str] = []
-        lines.append('--- 台灣圖書雜誌 ---')
+        lines.append('--- 知識達文化 ---')
         # time
         t = sale.get('time', '')
         if t:
