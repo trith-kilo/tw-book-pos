@@ -446,6 +446,13 @@
       margin-top: 12px;
     }
 
+    .quick-add { display:none; background:#fff7ed; border:1px solid #fed7aa; border-radius:16px; padding:18px; margin:18px 0; box-shadow:var(--shadow); }
+    .quick-add h2 { font-size:1rem; margin-bottom:6px; }
+    .quick-add p { color:var(--muted); font-size:.875rem; margin-bottom:12px; }
+    .quick-grid { display:grid; grid-template-columns:2fr 1fr 1fr auto; gap:10px; }
+    .quick-grid input { width:100%; padding:11px 12px; border:1px solid var(--border); border-radius:10px; font-size:1rem; }
+    @media (max-width:700px){ .quick-grid{grid-template-columns:1fr 1fr;} .quick-grid button{grid-column:1/-1;} }
+
     /* Responsive */
     @media (max-width: 480px) {
       .barcode-input input {
@@ -475,6 +482,17 @@
       </div>
       <span class="barcode-status" id="statusText">請掃描條碼開始</span>
     </div>
+
+    <section class="quick-add" id="quickAdd">
+      <h2>新條碼快速建檔</h2>
+      <p id="quickAddCode"></p>
+      <div class="quick-grid">
+        <input id="quickTitle" placeholder="書名／刊名／商品名" aria-label="名稱">
+        <input id="quickPrice" type="number" min="0" step="1" placeholder="售價" aria-label="售價">
+        <input id="quickStock" type="number" min="1" step="1" value="1" placeholder="庫存" aria-label="庫存">
+        <button class="btn btn-primary" id="quickSaveBtn">建檔並加入</button>
+      </div>
+    </section>
 
     <!-- Demo products -->
     <div class="demo-products" id="demoProducts">
@@ -606,7 +624,7 @@
         let body = '978' + isbn10Digits.substring(0, 9);
         result.type = 'book';
         result.valid = true;
-        result.detail = { isbn: body, taiwan: body.startsWith('978') && /^978(957|986|626)/.test(body) };
+        result.detail = { isbn: body + ean13CheckDigit(body), taiwan: body.startsWith('978') && /^978(957|986|626)/.test(body) };
         return result;
       }
 
@@ -645,8 +663,8 @@
       return result;
     }
 
-    // Demo data
-    const demoProducts = {
+    // Catalog: demo defaults plus items saved in this browser
+    const defaultProducts = {
       '9789572899007': {
         id: '9789572899007',
         title: 'python程式設計',
@@ -670,6 +688,22 @@
       }
     };
 
+    let demoProducts = { ...defaultProducts };
+    try {
+      const savedCatalog = JSON.parse(localStorage.getItem('twBookPosCatalogV1') || '{}');
+      for (const [code, item] of Object.entries(savedCatalog)) {
+        if (item && typeof item.title === 'string' && Number.isFinite(item.price) && Number.isFinite(item.stock)) {
+          demoProducts[code] = { ...item, id: code };
+        }
+      }
+    } catch (_) {}
+    function saveCatalog() {
+      try { localStorage.setItem('twBookPosCatalogV1', JSON.stringify(demoProducts)); } catch (_) {}
+    }
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
     // Cart state
     let cart = {
       items: {}, // barcode -> qty
@@ -689,14 +723,14 @@
         }
         this.items[barcode] = current + qty;
         renderCart();
-        renderProductCard(barcode);
+        renderProductCards();
         showStatus('已加入購物車', 'valid');
       },
 
       remove(barcode) {
         delete this.items[barcode];
         renderCart();
-        renderProductCard(barcode);
+        renderProductCards();
       },
 
       increase(barcode) {
@@ -709,7 +743,7 @@
         }
         this.items[barcode] = current + 1;
         renderCart();
-        renderProductCard(barcode);
+        renderProductCards();
       },
 
       decrease(barcode) {
@@ -719,7 +753,7 @@
         } else {
           this.items[barcode] = current - 1;
           renderCart();
-          renderProductCard(barcode);
+          renderProductCards();
         }
       }
     };
@@ -729,7 +763,7 @@
       const container = document.getElementById('demoProducts');
       container.innerHTML = '';
 
-      const keys = ['9789572899007', '9770317847001+12', '4711234567899'];
+      const keys = Object.keys(demoProducts);
       keys.forEach(key => {
         const product = demoProducts[key];
         if (!product) return;
@@ -738,7 +772,7 @@
         card.className = `product-card ${product.type}`;
         card.innerHTML = `
           <div class="product-code">${key}</div>
-          <div class="product-name">${product.title}</div>
+          <div class="product-name">${escapeHtml(product.title)}</div>
           <div class="product-price">${product.price}元</div>
           <div class="product-stock">庫存: ${product.stock}</div>
         `;
@@ -773,7 +807,7 @@
 
         html += `
           <div class="cart-item">
-            <span class="product-name">${product.title}</span>
+            <span class="product-name">${escapeHtml(product.title)}</span>
             <div class="qty-control">
               <button class="btn-small" onclick="cart.decrease('${barcode}')">-</button>
               <span>${qty}</span>
@@ -788,8 +822,9 @@
       checkoutSection.style.display = 'block';
 
       // Update totals
-      document.getElementById('discountAmount').textContent = '0';
-      document.getElementById('totalAmount').textContent = total.toLocaleString();
+      const rate = Math.min(100, Math.max(0, parseFloat(document.getElementById('discountInput').value) || 0)) / 100;
+      document.getElementById('discountAmount').textContent = Math.round(total * rate).toLocaleString();
+      document.getElementById('totalAmount').textContent = Math.round(total * (1 - rate)).toLocaleString();
     }
 
     // Show status message
@@ -800,33 +835,38 @@
     }
 
     // Parse and handle barcode input
+    let pendingQuickCode = null;
+    let pendingQuickType = 'product';
+    function openQuickAdd(code, type) {
+      pendingQuickCode = code;
+      pendingQuickType = type;
+      document.getElementById('quickAddCode').textContent = `條碼 ${code} 尚未建檔，填好後會存在這台裝置，之後掃到可直接結帳。`;
+      document.getElementById('quickAdd').style.display = 'block';
+      document.getElementById('quickTitle').focus();
+    }
     function handleBarcode(input) {
-      const code = input.trim();
-      if (!code) return;
-
-      const result = parseBarcode(code);
-      const product = demoProducts[code];
-
-      if (result.valid) {
-        showStatus(`合法條碼: ${result.type}`, 'valid');
-
-        if (product) {
-          // Product in demo list
-          cart.add(code, 1);
-        } else if (result.type === 'book' || result.type === 'magazine' || result.type === 'product') {
-          // Unknown but valid type - could add demo or show info
-          showStatus(` recognised as ${result.type}, 請手動加入`, 'valid');
-        }
-      } else {
-        // Check if it's a check digit error
-        if (result.detail && result.detail.reason === 'check digit') {
-          showStatus('條碼檢查碼錯誤，請確認', 'invalid');
-        } else if (result.detail && result.detail.reason === 'isbn10 check digit') {
-          showStatus('ISBN-10 檢查碼錯誤', 'invalid');
-        } else {
-          showStatus('未知條碼格式', 'invalid');
-        }
+      const raw = input.trim().replace(/[ \u3000\-]/g, '');
+      if (!raw) return;
+      const [mainCode, addon] = raw.split('+');
+      if (addon !== undefined && !/^\d{2}$/.test(addon)) {
+        showStatus('雜誌期數附加碼需為 2 位數字，例如 +12', 'invalid');
+        return;
       }
+      const result = parseBarcode(mainCode, addon || null);
+      if (!result.valid) {
+        if (result.detail?.reason === 'check digit') showStatus('條碼檢查碼錯誤，請確認', 'invalid');
+        else if (result.detail?.reason === 'isbn10 check digit') showStatus('ISBN-10 檢查碼錯誤', 'invalid');
+        else showStatus('未知條碼格式', 'invalid');
+        return;
+      }
+      let code = mainCode.toUpperCase();
+      if (mainCode.length === 10) code = result.detail.isbn;
+      if (result.type === 'magazine') {
+        if (!addon) { showStatus('雜誌請加 2 位期數附加碼，例如 9770317847001+12', 'invalid'); return; }
+        code = `${mainCode}+${addon}`;
+      }
+      if (demoProducts[code]) cart.add(code, 1);
+      else openQuickAdd(code, result.type);
     }
 
     // Checkout
@@ -875,7 +915,7 @@
       for (const item of items) {
         receiptHtml += `
           <div class="receipt-item">
-            <span class="name">${item.title}</span>
+            <span class="name">${escapeHtml(item.title)}</span>
             <span class="price">${item.subtotal}元</span>
             <span class="qty">x${item.qty}</span>
           </div>
@@ -898,30 +938,56 @@
       document.getElementById('receiptSection').style.display = 'block';
       document.getElementById('checkoutSection').style.display = 'none';
 
-      // Update daily summary
+      for (const item of items) demoProducts[item.barcode].stock -= item.qty;
+      saveCatalog();
+      renderProductCards();
       updateDailySummary(items, total, payment);
+      appendSaleToHistory(items, total, payment);
 
       // Clear cart
       cart.items = {};
       renderCart();
     }
 
-    // Update daily summary
-    function updateDailySummary(items, total, payment) {
-      const today = new Date();
-      const dateStr = today.toISOString().split('T')[0];
-
-      // Read existing summary from localStorage
-      let summary = JSON.parse(localStorage.getItem('dailySummary') || '{"count": 0, "total": 0}');
-      summary.count = (summary.count || 0) + items.length;
-      summary.total = (summary.total || 0) + total;
-
-      localStorage.setItem('dailySummary', JSON.stringify(summary));
-
+      // Update daily summary (one checkout = one transaction; resets by Taipei date)
+    function taipeiDateKey() {
+      return new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date());
+    }
+    function readDailySummary() {
+      let summary = {};
+      try { summary = JSON.parse(localStorage.getItem('twBookPosDailyV1') || '{}'); } catch (_) {}
+      if (summary.date !== taipeiDateKey()) summary = { date: taipeiDateKey(), count: 0, total: 0 };
+      return summary;
+    }
+    function renderDailySummary() {
+      const summary = readDailySummary();
       document.getElementById('summaryCount').textContent = summary.count;
       document.getElementById('summaryTotal').textContent = summary.total.toLocaleString() + '元';
+      document.getElementById('dailySummary').style.display = summary.count ? 'block' : 'none';
+    }
+    function updateDailySummary(items, total, payment) {
+      const summary = readDailySummary();
+      summary.count += 1;
+      summary.total += total;
+      try { localStorage.setItem('twBookPosDailyV1', JSON.stringify(summary)); } catch (_) {}
+      renderDailySummary();
+    }
 
-      document.getElementById('dailySummary').style.display = 'block';
+    // Sales records: append to twBookPosSalesV1
+    function appendSaleToHistory(items, total, payment) {
+      const dateKey = taipeiDateKey();
+      const timeKey = new Date().toISOString();
+      const saleRecord = {
+        time: timeKey,
+        date: dateKey,
+        items: items,
+        total: total,
+        payment: payment
+      };
+      let records = [];
+      try { records = JSON.parse(localStorage.getItem('twBookPosSalesV1') || '[]'); } catch (_) {}
+      records.push(saleRecord);
+      try { localStorage.setItem('twBookPosSalesV1', JSON.stringify(records)); } catch (_) {}
     }
 
     // Print receipt
@@ -965,10 +1031,33 @@
     document.getElementById('checkoutBtn').addEventListener('click', performCheckout);
 
     document.getElementById('printBtn').addEventListener('click', printReceipt);
+    document.getElementById('discountInput').addEventListener('input', renderCart);
+    document.getElementById('quickSaveBtn').addEventListener('click', () => {
+      if (!pendingQuickCode) return;
+      const title = document.getElementById('quickTitle').value.trim();
+      const price = Number(document.getElementById('quickPrice').value);
+      const stock = Number(document.getElementById('quickStock').value);
+      if (!title || !Number.isFinite(price) || price < 0 || !Number.isInteger(stock) || stock < 1) {
+        showStatus('請填名稱、售價與至少 1 件庫存', 'invalid');
+        return;
+      }
+      demoProducts[pendingQuickCode] = { id: pendingQuickCode, title, price, stock, type: pendingQuickType };
+      saveCatalog();
+      renderProductCards();
+      document.getElementById('quickAdd').style.display = 'none';
+      document.getElementById('quickTitle').value = '';
+      document.getElementById('quickPrice').value = '';
+      document.getElementById('quickStock').value = '1';
+      const code = pendingQuickCode;
+      pendingQuickCode = null;
+      cart.add(code, 1);
+      document.getElementById('barcodeInput').focus();
+    });
 
     // Initialize
     renderProductCards();
     renderCart();
+    renderDailySummary();
   </script>
 </body>
 </html>
