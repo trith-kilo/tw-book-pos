@@ -39,3 +39,6 @@ print(POS.daily_summary(pos))
 - `catalog.py` 書目查詢/資料：AMD Qwen3.8-Flash-Next
 - `pos.py` 銷售打單：Kilo nemotron-3.5-lightning:free
 - `test_pos.py` 整合測試與驗證：三多利 PM
+
+## 櫃檯介面 index.html
+現代風格單檔介面，點開直接出畫面、不用 server。條碼輸入辨識 978台灣書/977雜誌+期數/471商品、檢查碼錯誤提示、示範商品點選加入購物車、數量增減、折扣%、付款方式、結帳繁中收據可列印、庫存扣減、今日銷售彙總。響應式手機不跑版。作者：Kilo nemotron-3.5-lightning:free，三多利 PM 驗證。

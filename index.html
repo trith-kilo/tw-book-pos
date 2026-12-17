@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>台灣圖書雜誌 POS 系統</title>
+  <style>
+    :root {
+      --bg: #f8f9fa;
+      --fg: #212529;
+      --muted: #6c757d;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --error: #ef4444;
+      --card: #ffffff;
+      --border: #e5e7eb;
+      --shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+      --shadow-lg: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.1);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px;
+      flex: 1;
+      width: 100%;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.875rem;
+      margin-bottom: 24px;
+   }
+
+    /* Header actions */
+    .header-actions {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.2s ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: white;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      background: white;
+      color: var(--fg);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--muted);
+    }
+
+    .btn-small {
+      padding: 4px 8px;
+      font-size: 0.75rem;
+    }
+
+    .btn-danger {
+      background: var(--error);
+      color: white;
+    }
+
+    .btn-danger:hover {
+      background: #dc2626;
+    }
+
+    .btn-success {
+      background: var(--success);
+      color: white;
+    }
+
+    .btn-success:hover {
+      background: #059669;
+    }
+
+    /* Barcode input */
+    .barcode-input {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .barcode-input input {
+      flex: 1;
+      padding: 12px 16px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 1rem;
+      font-family: inherit;
+      width: 300px;
+      min-width: 250px;
+    }
+
+    .barcode-input input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+    }
+
+    .barcode-input input.valid {
+      border-color: var(--success);
+    }
+
+    .barcode-input input.invalid {
+      border-color: var(--error);
+    }
+
+    .barcode-status {
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: 500;
+    }
+
+    .status-valid {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--success);
+    }
+
+    .status-invalid {
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--error);
+    }
+
+    /* Product cards demo */
+    .demo-products {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .product-card {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 20px;
+      text-align: center;
+      box-shadow: var(--shadow);
+      transition: transform 0.2s, box-shadow 0.2s;
+      border: 1px solid var(--border);
+    }
+
+    .product-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-lg);
+    }
+
+    .product-card.book { border-left: 3px solid var(--accent); }
+    .product-card.magazine { border-left: 3px solid var(--warning); }
+    .product-card.product { border-left: 3px solid var(--success); }
+
+    .product-code {
+      font-family: "Courier New", monospace;
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+      word-break: break-all;
+    }
+
+    .product-name {
+      font-weight: 500;
+      margin-bottom: 4px;
+    }
+
+    .product-price {
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+
+    .product-stock {
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+
+    /* Cart items */
+    .cart-items {
+      margin-bottom: 24px;
+    }
+
+    .cart-item {
+      display: grid;
+      grid-template-columns: auto 1fr auto auto;
+      gap: 12px;
+      align-items: center;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.875rem;
+    }
+
+    .cart-item:last-child {
+      border-bottom: none;
+    }
+
+    .cart-item .product-name {
+      font-weight: 500;
+    }
+
+    .cart-item .qty-control {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .qty-control button {
+      padding: 4px 8px;
+      font-size: 0.875rem;
+      min-width: 28px;
+    }
+
+    .qty-control span {
+      min-width: 24px;
+      text-align: center;
+    }
+
+    .cart-item .remove {
+      color: var(--error);
+      font-size: 0.75rem;
+    }
+
+    /* Checkout section */
+    .checkout-section {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 24px;
+      box-shadow: var(--shadow);
+      margin-top: auto;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 0.875rem;
+      margin-bottom: 6px;
+    }
+
+    .form-group input,
+    .form-group select,
+    .form-group input[type="number"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 1rem;
+      font-family: inherit;
+    }
+
+    .form-group input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+    }
+
+    .discount-row {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .discount-row input {
+      flex: 1;
+    }
+
+    .payment-methods {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .payment-method {
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .payment-method:hover {
+      border-color: var(--accent);
+    }
+
+    .payment-method.active {
+      border-color: var(--accent);
+      background: rgba(59, 130, 246, 0.1);
+    }
+
+    .payment-method input {
+      display: none;
+    }
+
+    /* Receipt section */
+    .receipt-section {
+      margin-top: 24px;
+    }
+
+    .receipt-header {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    .receipt-header h2 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .receipt-header .small {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .receipt-items {
+      margin: 20px 0;
+    }
+
+    .receipt-item {
+      display: flex;
+      justify-content: space-between;
+      margin: 8px 0;
+      font-size: 0.875rem;
+    }
+
+    .receipt-item .name {
+      flex: 1;
+    }
+
+    .receipt-item .qty {
+      text-align: right;
+      margin-left: 12px;
+    }
+
+    .receipt-item .price {
+      text-align: right;
+    }
+
+    .receipt-total {
+      display: flex;
+      justify-content: space-between;
+      margin: 20px 0;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    .receipt-payment {
+      text-align: right;
+      font-size: 0.875rem;
+      color: var(--muted);
+      margin: 8px 0;
+    }
+
+    /* Print button */
+    .print-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      margin-top: 16px;
+    }
+
+    .print-btn:hover {
+      background: rgba(59, 130, 246, 0.1);
+    }
+
+    /* Summary */
+    .daily-summary {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+      margin-top: 24px;
+    }
+
+    .summary-row {
+      display: flex;
+      justify-content: space-between;
+      margin: 8px 0;
+      font-size: 0.875rem;
+    }
+
+    .summary-row.total {
+      font-weight: 600;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      margin-top: 12px;
+    }
+
+    /* Responsive */
+    @media (max-width: 480px) {
+      .barcode-input input {
+        width: 100%;
+      }
+
+      .payment-methods {
+        grid-template-columns: 1fr;
+      }
+
+      .demo-products {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>台灣圖書雜誌 POS 系統</h1>
+    <p class="subtitle">條碼掃描結帳系統 | 繁體中文介面</p>
+
+    <!-- Header actions -->
+    <div class="header-actions">
+      <div class="barcode-input">
+        <input type="text" id="barcodeInput" placeholder="掃描條碼或輸入 EAN-13 (978/977/471)" aria-label="條碼輸入">
+        <button class="btn btn-primary" id="addBtn">加入購物車</button>
+      </div>
+      <span class="barcode-status" id="statusText">請掃描條碼開始</span>
+    </div>
+
+    <!-- Demo products -->
+    <div class="demo-products" id="demoProducts">
+      <!-- Filled by JS -->
+    </div>
+
+    <!-- Cart -->
+    <div class="cart-items" id="cartItems">
+      <p>購物車是空的</p>
+    </div>
+
+    <!-- Checkout -->
+    <div class="checkout-section" id="checkoutSection" style="display: none;">
+      <h2>結帳</h2>
+      <div class="form-group">
+        <label>折扣 %</label>
+        <input type="number" id="discountInput" min="0" max="100" step="0.1" value="0" placeholder="例如: 10">
+      </div>
+
+      <div class="form-group">
+        <label>付款方式</label>
+        <div class="payment-methods">
+          <label class="payment-method active">
+            <input type="radio" name="payment" value="cash" checked>
+            <span>現金</span>
+          </label>
+          <label class="payment-method">
+            <input type="radio" name="payment" value="credit">
+            <span>信用卡</span>
+          </label>
+          <label class="payment-method">
+            <input type="radio" name="payment" value="mobile">
+            <span>行動支付</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="discount-row">
+        <span>折扣金額</span>
+        <span id="discountAmount">0</span>元
+      </div>
+
+      <div class="discount-row">
+        <span>總計</span>
+        <span id="totalAmount">0</span>元
+      </div>
+
+      <button class="btn btn-success" id="checkoutBtn" style="width: 100%; padding: 12px;">結帳</button>
+    </div>
+
+    <!-- Receipt -->
+    <div class="receipt-section" id="receiptSection" style="display: none;">
+      <div class="receipt-header">
+        <h2>繁體中文收據</h2>
+        <div class="small" id="receiptTime"></div>
+      </div>
+      <div class="receipt-items" id="receiptItems">
+        <!-- Filled by JS -->
+      </div>
+      <div class="receipt-total">
+        <span>總計</span>
+        <span id="receiptTotal">0</span>元
+      </div>
+      <div class="receipt-payment" id="receiptPayment"></div>
+      <button class="print-btn" id="printBtn">列印收據</button>
+    </div>
+
+    <!-- Daily summary -->
+    <div class="daily-summary" id="dailySummary" style="display: none;">
+      <div class="summary-row">
+        <span>今日筆數</span>
+        <span id="summaryCount">0</span>
+      </div>
+      <div class="summary-row total">
+        <span>今日總額</span>
+        <span id="summaryTotal">0</span>元
+      </div>
+    </div>
+  </div>
+
+  <!-- Barcode parsing logic (based on barcode_tw.py) -->
+  <script>
+    // Helper: normalize barcode
+    function normalize(code) {
+      return code.replace(/[ \u3000\-]/g, '').trim();
+    }
+
+    // EAN-13 check digit
+    function ean13CheckDigit(first12) {
+      const digits = normalize(first12);
+      if (digits.length !== 12 || !/^\d+$/.test(digits)) {
+        throw new Error('前 12 碼必須為 12 位數字');
+      }
+      let total = 0;
+      for (let i = 0; i < 12; i++) {
+        total += parseInt(digits[i]) * (i % 2 === 0 ? 1 : 3);
+      }
+      return (10 - total % 10) % 10;
+    }
+
+    // Validate EAN-13
+    function isValidEAN13(code) {
+      const digits = normalize(code);
+      if (digits.length !== 13 || !/^\d+$/.test(digits)) return false;
+      return ean13CheckDigit(digits.slice(0, 12)) === parseInt(digits[12]);
+    }
+
+    // Parse barcode
+    function parseBarcode(code, addon = null) {
+      const digits = normalize(code);
+      const result = { type: 'invalid', code: digits, valid: false, detail: {} };
+
+      // ISBN-10: 10 digits
+      if (digits.length === 10 && /^\d{9}[\dXx]$/.test(digits)) {
+        // Convert ISBN-10 to ISBN-13
+        let isbn10Digits = digits.toUpperCase();
+        let values = [];
+        for (let i = 0; i < 9; i++) values.push(parseInt(isbn10Digits[i]));
+        let check = isbn10Digits[9] === 'X' ? 10 : parseInt(isbn10Digits[9]);
+        values.push(check);
+
+        let sum = 0;
+        for (let i = 0; i < 10; i++) sum += values[i] * (10 - i);
+        if (sum % 11 !== 0) {
+          result.detail = { reason: 'isbn10 check digit' };
+          return result;
+        }
+
+        let body = '978' + isbn10Digits.substring(0, 9);
+        result.type = 'book';
+        result.valid = true;
+        result.detail = { isbn: body, taiwan: body.startsWith('978') && /^978(957|986|626)/.test(body) };
+        return result;
+      }
+
+      // 13 digits
+      if (digits.length === 13 && /^\d+$/.test(digits)) {
+        if (!isValidEAN13(digits)) {
+          result.detail = { reason: 'check digit' };
+          return result;
+        }
+        result.valid = true;
+        const prefix = digits.substring(0, 3);
+        if (prefix === '978' || prefix === '979') {
+          result.type = 'book';
+          result.detail = {
+            isbn: digits,
+            taiwan: prefix === '978' && /^978(957|986|626)/.test(digits)
+          };
+        } else if (prefix === '977') {
+          result.type = 'magazine';
+          result.detail = {
+            issn_first7: digits.substring(3, 10),
+            variant: digits.substring(10, 12),
+            issue: addon
+          };
+        } else if (prefix === '471') {
+          result.type = 'product';
+          result.detail = { taiwan: true };
+        } else {
+          result.type = 'product';
+          result.detail = { taiwan: false };
+        }
+        return result;
+      }
+
+      result.detail = { reason: 'unsupported format' };
+      return result;
+    }
+
+    // Demo data
+    const demoProducts = {
+      '9789572899007': {
+        id: '9789572899007',
+        title: 'python程式設計',
+        price: 350,
+        stock: 5,
+        type: 'book'
+      },
+      '9770317847001+12': {
+        id: '9770317847001+12',
+        title: '程式雜誌',
+        price: 180,
+        stock: 10,
+        type: 'magazine'
+      },
+      '4711234567899': {
+        id: '4711234567899',
+        title: '示範商品',
+        price: 120,
+        stock: 20,
+        type: 'product'
+      }
+    };
+
+    // Cart state
+    let cart = {
+      items: {}, // barcode -> qty
+
+      add(barcode, qty = 1) {
+        if (qty <= 0) return;
+        const current = this.items[barcode] || 0;
+        const product = demoProducts[barcode];
+        if (!product) return;
+        const maxStock = product.stock;
+        if (current + qty > maxStock) {
+          qty = maxStock - current;
+          if (qty <= 0) {
+            showStatus('庫存不足，無法加入', 'invalid');
+            return;
+          }
+        }
+        this.items[barcode] = current + qty;
+        renderCart();
+        renderProductCard(barcode);
+        showStatus('已加入購物車', 'valid');
+      },
+
+      remove(barcode) {
+        delete this.items[barcode];
+        renderCart();
+        renderProductCard(barcode);
+      },
+
+      increase(barcode) {
+        const current = this.items[barcode] || 0;
+        const product = demoProducts[barcode];
+        if (!product) return;
+        if (current >= product.stock) {
+          showStatus('已達最大庫存', 'invalid');
+          return;
+        }
+        this.items[barcode] = current + 1;
+        renderCart();
+        renderProductCard(barcode);
+      },
+
+      decrease(barcode) {
+        const current = this.items[barcode] || 0;
+        if (current <= 1) {
+          this.remove(barcode);
+        } else {
+          this.items[barcode] = current - 1;
+          renderCart();
+          renderProductCard(barcode);
+        }
+      }
+    };
+
+    // Render product cards
+    function renderProductCards() {
+      const container = document.getElementById('demoProducts');
+      container.innerHTML = '';
+
+      const keys = ['9789572899007', '9770317847001+12', '4711234567899'];
+      keys.forEach(key => {
+        const product = demoProducts[key];
+        if (!product) return;
+
+        const card = document.createElement('div');
+        card.className = `product-card ${product.type}`;
+        card.innerHTML = `
+          <div class="product-code">${key}</div>
+          <div class="product-name">${product.title}</div>
+          <div class="product-price">${product.price}元</div>
+          <div class="product-stock">庫存: ${product.stock}</div>
+        `;
+
+        card.addEventListener('click', () => {
+          cart.add(key, 1);
+        });
+
+        container.appendChild(card);
+      });
+    }
+
+    // Render cart
+    function renderCart() {
+      const container = document.getElementById('cartItems');
+      const checkoutSection = document.getElementById('checkoutSection');
+
+      if (Object.keys(cart.items).length === 0) {
+        container.innerHTML = '<p>購物車是空的</p>';
+        checkoutSection.style.display = 'none';
+        return;
+      }
+
+      let html = '';
+      let total = 0;
+
+      for (const [barcode, qty] of Object.entries(cart.items)) {
+        const product = demoProducts[barcode];
+        if (!product) continue;
+        const subtotal = product.price * qty;
+        total += subtotal;
+
+        html += `
+          <div class="cart-item">
+            <span class="product-name">${product.title}</span>
+            <div class="qty-control">
+              <button class="btn-small" onclick="cart.decrease('${barcode}')">-</button>
+              <span>${qty}</span>
+              <button class="btn-small" onclick="cart.increase('${barcode}')">+</button>
+            </div>
+            <span class="remove" onclick="event.stopPropagation(); cart.remove('${barcode}')">刪除</span>
+          </div>
+        `;
+      }
+
+      container.innerHTML = html;
+      checkoutSection.style.display = 'block';
+
+      // Update totals
+      document.getElementById('discountAmount').textContent = '0';
+      document.getElementById('totalAmount').textContent = total.toLocaleString();
+    }
+
+    // Show status message
+    function showStatus(message, type) {
+      const statusEl = document.getElementById('statusText');
+      statusEl.textContent = message;
+      statusEl.className = `status-${type}`;
+    }
+
+    // Parse and handle barcode input
+    function handleBarcode(input) {
+      const code = input.trim();
+      if (!code) return;
+
+      const result = parseBarcode(code);
+      const product = demoProducts[code];
+
+      if (result.valid) {
+        showStatus(`合法條碼: ${result.type}`, 'valid');
+
+        if (product) {
+          // Product in demo list
+          cart.add(code, 1);
+        } else if (result.type === 'book' || result.type === 'magazine' || result.type === 'product') {
+          // Unknown but valid type - could add demo or show info
+          showStatus(` recognised as ${result.type}, 請手動加入`, 'valid');
+        }
+      } else {
+        // Check if it's a check digit error
+        if (result.detail && result.detail.reason === 'check digit') {
+          showStatus('條碼檢查碼錯誤，請確認', 'invalid');
+        } else if (result.detail && result.detail.reason === 'isbn10 check digit') {
+          showStatus('ISBN-10 檢查碼錯誤', 'invalid');
+        } else {
+          showStatus('未知條碼格式', 'invalid');
+        }
+      }
+    }
+
+    // Checkout
+    function performCheckout() {
+      if (Object.keys(cart.items).length === 0) {
+        showStatus('購物車是空的', 'invalid');
+        return;
+      }
+
+      // Calculate totals
+      let totalBefore = 0;
+      const items = [];
+
+      for (const [barcode, qty] of Object.entries(cart.items)) {
+        const product = demoProducts[barcode];
+        if (!product) continue;
+        const unitPrice = product.price;
+        const subtotal = unitPrice * qty;
+        totalBefore += subtotal;
+        items.push({
+          barcode,
+          title: product.title,
+          qty,
+          unit_price: unitPrice,
+          subtotal
+        });
+      }
+
+      const discountRate = parseFloat(document.getElementById('discountInput').value) / 100 || 0;
+      const discountAmount = totalBefore * discountRate;
+      const total = totalBefore - discountAmount;
+
+      const payment = document.querySelector('input[name="payment"]:checked')?.value || 'cash';
+
+      // Generate receipt
+      const now = new Date();
+      const timeStr = now.toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' });
+
+      let receiptHtml = `
+        <div>
+          <h2 class="receipt-header">台灣圖書雜誌</h2>
+          <div class="small">${timeStr}</div>
+        </div>
+      `;
+
+      for (const item of items) {
+        receiptHtml += `
+          <div class="receipt-item">
+            <span class="name">${item.title}</span>
+            <span class="price">${item.subtotal}元</span>
+            <span class="qty">x${item.qty}</span>
+          </div>
+        `;
+      }
+
+      receiptHtml += `
+        <div class="receipt-total">
+          <span>總計</span>
+          <span id="receiptTotal">${total.toLocaleString()}元</span>
+        </div>
+        <div class="receipt-payment">
+          付款方式: ${payment === 'cash' ? '現金' : payment === 'credit' ? '信用卡' : '行動支付'}
+        </div>
+      `;
+
+      document.getElementById('receiptItems').innerHTML = receiptHtml;
+      document.getElementById('receiptTotal').textContent = total.toLocaleString() + '元';
+      document.getElementById('receiptPayment').textContent = `付款方式: ${payment === 'cash' ? '現金' : payment === 'credit' ? '信用卡' : '行動支付'}`;
+      document.getElementById('receiptSection').style.display = 'block';
+      document.getElementById('checkoutSection').style.display = 'none';
+
+      // Update daily summary
+      updateDailySummary(items, total, payment);
+
+      // Clear cart
+      cart.items = {};
+      renderCart();
+    }
+
+    // Update daily summary
+    function updateDailySummary(items, total, payment) {
+      const today = new Date();
+      const dateStr = today.toISOString().split('T')[0];
+
+      // Read existing summary from localStorage
+      let summary = JSON.parse(localStorage.getItem('dailySummary') || '{"count": 0, "total": 0}');
+      summary.count = (summary.count || 0) + items.length;
+      summary.total = (summary.total || 0) + total;
+
+      localStorage.setItem('dailySummary', JSON.stringify(summary));
+
+      document.getElementById('summaryCount').textContent = summary.count;
+      document.getElementById('summaryTotal').textContent = summary.total.toLocaleString() + '元';
+
+      document.getElementById('dailySummary').style.display = 'block';
+    }
+
+    // Print receipt
+    function printReceipt() {
+      const printWindow = window.open('', '', 'height=600,width=400');
+      printWindow.document.write(`
+        <html>
+        <head>
+          <style>
+            @media print {
+              body { font-family: "Noto Sans TC", sans-serif; padding: 20px; }
+              .no-print { display: none; }
+            }
+          </style>
+        </head>
+        <body>
+          ${document.getElementById('receiptSection').innerHTML}
+          <button class="print-btn no-print" onclick="window.print(); window.close()">關閉</button>
+        </body>
+        </html>
+      `);
+      printWindow.document.close();
+      printWindow.print();
+    }
+
+    // Event listeners
+    document.getElementById('addBtn').addEventListener('click', () => {
+      const input = document.getElementById('barcodeInput');
+      handleBarcode(input.value);
+      input.value = '';
+      setTimeout(() => input.focus(), 100);
+    });
+
+    document.getElementById('barcodeInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('addBtn').click();
+      }
+    });
+
+    document.getElementById('checkoutBtn').addEventListener('click', performCheckout);
+
+    document.getElementById('printBtn').addEventListener('click', printReceipt);
+
+    // Initialize
+    renderProductCards();
+    renderCart();
+  </script>
+</body>
+</html>
