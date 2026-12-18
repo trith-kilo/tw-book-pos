@@ -1973,18 +1973,16 @@ function adminPanelsHtml() {
   </form>`;
 
   const preorderForm = `<form>
-    <label>ffPreCustomer: <input type="text" id="ffPreCustomer"></label>
-    <label>ffPrePhone: <input type="text" id="ffPrePhone"></label>
-    <label>ffPreBarcode: <input type="text" id="ffPreBarcode"></label>
-    <label>ffPreTitle: <input type="text" id="ffPreTitle"></label>
-    <label>ffPreQty: <input type="number" id="ffPreQty"></label>
-    <label>ffPrePrice: <input type="number" id="ffPrePrice"></label>
+    <label>客戶: <input type="text" id="ffPreCustomer"></label>
+    <label>電話: <input type="text" id="ffPrePhone"></label>
+    <label>條碼: <input type="text" id="ffPreBarcode"></label>
+    <label>書名: <input type="text" id="ffPreTitle"></label>
+    <label>數量: <input type="number" id="ffPreQty"></label>
+    <label>價格: <input type="number" id="ffPrePrice"></label>
     <button type="button" class="btn btn-small" id="ffPreSaveBtn">建立客訂</button>
   </form>
   <div id="ffPreNotify">待通知區</div>
-  <tbody id="ffPreBody">
-    <tr><td>日期</td><td>客戶</td><td>書名</td><td>數量</td><td>狀態</td><td>操作</td></tr>
-  </tbody>`;
+  <table><thead><tr><th>日期</th><th>客戶</th><th>書名</th><th>數量</th><th>狀態</th><th>操作</th></tr></thead><tbody id="ffPreBody"></tbody></table>`;
 
   const warehouseForm = `<form>
     <label>ffWhName: <input type="text" id="ffWhName"></label>
@@ -2185,6 +2183,7 @@ if (typeof module!=='undefined') module.exports=FF_UI;
       if(p){p.active=(p.active===false);save('twBookPosPromosV1',ps);ffRender();}});
     const preAction=(id,action)=>{try{const ps=load('twBookPosPreordersV1',[]);const i=ps.findIndex(x=>x.id===id);
       if(i<0)return; ps[i]=FF_A.preorderTransition(ps[i],action,today()); save('twBookPosPreordersV1',ps); ffRender();
+      window.dispatchEvent(new CustomEvent('twBookPosPreordersChanged'));
       showStatus('客訂狀態已更新','valid');}catch(e){showStatus(e.message,'invalid');}};
     on('data-ff-pre-arrive',id=>preAction(id,'arrive'));
     on('data-ff-pre-pick',id=>preAction(id,'pick'));
@@ -2210,10 +2209,15 @@ if (typeof module!=='undefined') module.exports=FF_UI;
     st.pointValue=Math.max(1,Number($('ffPointValue').value)||1);save('twBookPosSettingsV1',st);showStatus('點數規則已儲存','valid');});
   click('ffPreSaveBtn',()=>{const customer=$('ffPreCustomer').value.trim(),title=$('ffPreTitle').value.trim();
     if(!customer||!title)return showStatus('客訂客戶與書名必填','invalid');
+    const phone=$('ffPrePhone').value.trim();
+    const phoneDigits=phone.replace(/\D/g,'');
+    const phoneMasked=/^\*\*\*\d{3}$/.test(phone)?phone:(phoneDigits.length<4?(phoneDigits?'***':''):'***'+phoneDigits.slice(-3));
     const ps=load('twBookPosPreordersV1',[]);
-    ps.push({id:uid('PRE'),customer,phone:$('ffPrePhone').value.trim(),barcode:$('ffPreBarcode').value.trim(),title,
+    ps.push({id:uid('PRE'),customer,phone,phoneMasked,barcode:$('ffPreBarcode').value.trim(),title,
       qty:Math.max(1,Number($('ffPreQty').value)||1),price:Number($('ffPrePrice').value)||0,status:'ordered',date:today()});
-    save('twBookPosPreordersV1',ps);ffRender();showStatus('客訂已建立','valid');});
+    save('twBookPosPreordersV1',ps);
+    ['ffPreCustomer','ffPrePhone','ffPreBarcode','ffPreTitle','ffPreQty','ffPrePrice'].forEach(id=>{if($(id))$(id).value='';});
+    ffRender();window.dispatchEvent(new CustomEvent('twBookPosPreordersChanged'));showStatus('客訂已建立','valid');});
   click('ffWhSaveBtn',()=>{const name=$('ffWhName').value.trim();if(!name)return showStatus('倉庫名稱必填','invalid');
     const whs=warehouses();whs.push({id:uid('WH'),name});save('twBookPosWarehousesV1',whs);ffRender();showStatus('倉庫已新增','valid');});
   click('ffTrSaveBtn',()=>{try{
@@ -16526,7 +16530,7 @@ console.log(D.drillImport('inventory', bad).reportText);
 <script src="next11-preorder-ui.js"></script>
 <script>document.addEventListener('DOMContentLoaded',function(){
 try{if(window.Next11InsightsUI){var d=document.createElement('div');d.id='next11InsightsPanel';document.body.appendChild(d);Next11InsightsUI.mount(d,{storage:localStorage,sessionStorage:sessionStorage});}}catch(e){}
-try{if(window.Next11IsbnUI){Next11IsbnUI.mount({storage:localStorage,document:document});}}catch(e){}
+try{if(window.Next11IsbnUI){Next11IsbnUI.mount({storage:localStorage,document:document,demoProducts:function(){return demoProducts;}});}}catch(e){}
 try{if(window.Next11PreorderUI){var d2=document.createElement('div');d2.id='next11PreorderPanel';document.body.appendChild(d2);Next11PreorderUI.mount(d2,{storage:localStorage,onNotify:function(ev){try{var k='twBookPosNotifyOutboxV1';var box=[];try{box=JSON.parse(localStorage.getItem(k)||'[]');if(!Array.isArray(box))box=[];}catch(_){box=[];}var key=(ev&&(ev.orderId||ev.id)||'')+':'+(ev&&ev.status||ev&&ev.type||'');if(!box.some(function(x){return x&&x.key===key;})){box.push({key:key,event:ev,at:new Date().toISOString()});localStorage.setItem(k,JSON.stringify(box));}}catch(_){}}});}}catch(e){}
 });</script>
 </body>

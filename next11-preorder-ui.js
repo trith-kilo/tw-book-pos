@@ -10,8 +10,13 @@
                  皆無預設 admin，與既有 admin role() 一致）、
            now（Date/毫秒/ISO 或函式，測試用）、
            onNotify（通知事件 sink，見下）、track（注入 NextPreorderTrack，測試用）、
-           key（預設 twBookPosPreordersV1） }
+           key（預設 twBookPosPreordersV1）、
+           window/eventTarget（注入事件目標，測試用；未給用全域 window） }
    mount 回傳 { refresh, destroy }。
+   即時同步：mount 時監聽 window 'twBookPosPreordersChanged'（同頁上方客訂
+   建立/變更後由建立端 dispatch）與 'storage'（key=twBookPosPreordersV1，
+   跨分頁變更；key 為 null 的 clear() 亦同步），觸發 refresh 免重載；
+   destroy 移除兩監聽。無 window/addEventListener（假 DOM/Node）時靜默略過不 throw。
 
    依賴 NEXT10 next-preorder-track.js 全域 NextPreorderTrack
    （create/transition/isOverdue/listOverdue/notifyEvent/summary，狀態
@@ -452,12 +457,50 @@ function n11Mount(el, opts) {
     }
   }
 
-  if (typeof el.addEventListener === 'function') el.addEventListener('click', onClick);
+  /* 即時同步：上方客訂建立後免重載。監聽目標優先 opts.window/eventTarget（測試注入），
+     否則全域 window；假 DOM/Node 無 window 或無 addEventListener 時靜默略過不 throw。 */
+  var destroyed = false;
+  var win = null;
+  try {
+    win = (opts.window || opts.eventTarget)
+      || (typeof window !== 'undefined' ? window : null);
+  } catch (e) { win = null; }
+  function onPreordersChanged() {
+    if (destroyed) return;
+    error = '';
+    refresh();
+  }
+  function onStorage(ev) {
+    if (destroyed) return;
+    /* 只認本看板的 key（預設 twBookPosPreordersV1）；key=null 為 clear() 全清，一併同步 */
+    if (ev && ev.key != null && ev.key !== key) return;
+    error = '';
+    refresh();
+  }
+  try {
+    if (win && typeof win.addEventListener === 'function') {
+      win.addEventListener('twBookPosPreordersChanged', onPreordersChanged);
+      win.addEventListener('storage', onStorage);
+    }
+  } catch (e) { /* 監聽掛不上不擋看板本體，destroy 仍會嘗試移除 */ }
+
+  try {
+    if (typeof el.addEventListener === 'function') el.addEventListener('click', onClick);
+  } catch (e) { /* 假 DOM addEventListener 異常不 throw */ }
   refresh();
   return {
     refresh: function () { error = ''; refresh(); },
     destroy: function () {
-      if (typeof el.removeEventListener === 'function') el.removeEventListener('click', onClick);
+      destroyed = true; /* 即使 removeEventListener 缺席/失敗，殘留 handler 也不再觸發 */
+      try {
+        if (typeof el.removeEventListener === 'function') el.removeEventListener('click', onClick);
+      } catch (e) { /* 略過 */ }
+      try {
+        if (win && typeof win.removeEventListener === 'function') {
+          win.removeEventListener('twBookPosPreordersChanged', onPreordersChanged);
+          win.removeEventListener('storage', onStorage);
+        }
+      } catch (e) { /* 略過 */ }
     }
   };
 }
@@ -608,6 +651,64 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   assert.strictEqual(st4.data[N11_KEY], '{broken json', '損壞資料不可覆寫');
   assert.strictEqual(st4.writes, 0);
 
+  /* 即時同步：twBookPosPreordersChanged / storage(key 相符) 觸發 refresh，
+     storage 其他 key 不觸發，destroy 後兩事件皆不觸發 */
+  function fakeWindow() {
+    var handlers = {};
+    return { handlers: handlers,
+      addEventListener: function (t, f) { (handlers[t] = handlers[t] || []).push(f); },
+      removeEventListener: function (t, f) {
+        handlers[t] = (handlers[t] || []).filter(function (h) { return h !== f; });
+      },
+      dispatch: function (t, ev) {
+        (handlers[t] || []).slice().forEach(function (h) { h(ev || {}); });
+      } };
+  }
+  function preOrder(id, title) {
+    return { id: id, customer: '測試客', title: title, phoneMasked: '***111',
+      qty: 1, status: 'ordered', date: '2026-12-18' };
+  }
+  var st5 = fakeStorage(JSON.stringify([preOrder('PRE6', '第一本')])),
+    el5 = fakeEl(), win5 = fakeWindow();
+  var board5 = n11Mount(el5, { storage: st5, role: 'admin', now: NOW, window: win5 });
+  assert.strictEqual((win5.handlers.twBookPosPreordersChanged || []).length, 1,
+    'mount 應監聽 twBookPosPreordersChanged');
+  assert.strictEqual((win5.handlers.storage || []).length, 1, 'mount 應監聽 storage');
+  assert.ok(el5.innerHTML.indexOf('總計 <b>1</b>') !== -1);
+  /* 模擬上方建立新客訂寫入 storage 後 dispatch 自訂事件：免重載即時出現 */
+  st5.data[N11_KEY] = JSON.stringify([preOrder('PRE6', '第一本'), preOrder('PRE7', '第二本')]);
+  win5.dispatch('twBookPosPreordersChanged');
+  assert.ok(el5.innerHTML.indexOf('總計 <b>2</b>') !== -1, '自訂事件應觸發 refresh');
+  assert.ok(el5.innerHTML.indexOf('第二本') !== -1, '新客訂應即時顯示');
+  /* storage 其他 key 不觸發；key=twBookPosPreordersV1 才觸發 */
+  st5.data[N11_KEY] = JSON.stringify(
+    [preOrder('PRE6', '第一本'), preOrder('PRE7', '第二本'), preOrder('PRE8', '第三本')]);
+  win5.dispatch('storage', { key: 'twBookPosOtherV1' });
+  assert.ok(el5.innerHTML.indexOf('總計 <b>2</b>') !== -1, 'storage 其他 key 不應觸發');
+  win5.dispatch('storage', { key: N11_KEY });
+  assert.ok(el5.innerHTML.indexOf('總計 <b>3</b>') !== -1, 'storage 本 key 應觸發 refresh');
+  assert.ok(el5.innerHTML.indexOf('第三本') !== -1);
+  /* destroy 移除監聽，之後事件不觸發 */
+  board5.destroy();
+  assert.strictEqual((win5.handlers.twBookPosPreordersChanged || []).length, 0,
+    'destroy 應移除 twBookPosPreordersChanged 監聽');
+  assert.strictEqual((win5.handlers.storage || []).length, 0, 'destroy 應移除 storage 監聽');
+  st5.data[N11_KEY] = JSON.stringify([preOrder('PRE6', '第一本')]);
+  win5.dispatch('twBookPosPreordersChanged');
+  win5.dispatch('storage', { key: N11_KEY });
+  assert.ok(el5.innerHTML.indexOf('總計 <b>3</b>') !== -1, 'destroy 後事件不應觸發 refresh');
+
+  /* 假 DOM 無 window/addEventListener：mount/destroy 不 throw（Node 無全域 window） */
+  var el6 = { innerHTML: '' }, st6 = fakeStorage(null);
+  var board6 = n11Mount(el6, { storage: st6, role: 'admin', now: NOW });
+  assert.ok(el6.innerHTML.indexOf('目前沒有客訂') !== -1, '無 window 仍可 mount 渲染');
+  board6.destroy();
+  var el7 = fakeEl(), st7 = fakeStorage(null);
+  var board7 = n11Mount(el7, { storage: st7, role: 'admin', now: NOW,
+    window: { /* 無 addEventListener/removeEventListener */ } });
+  board7.destroy(); /* 不 throw 即過 */
+
   console.log('next11-preorder-ui self-test PASS'
-    + ' (escape/migrate/nextActions/mount/staff權限/非法不寫入/通知去重/空態/錯誤態/fallback)');
+    + ' (escape/migrate/nextActions/mount/staff權限/非法不寫入/通知去重/空態/錯誤態/fallback'
+    + '/事件即時同步/destroy移除監聽/無window不throw)');
 }
