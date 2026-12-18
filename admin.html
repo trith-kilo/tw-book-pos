@@ -2145,7 +2145,7 @@ if (typeof module!=='undefined') module.exports=FF_UI;
     const pres=load('twBookPosPreordersV1',[]);
     const statusText={ordered:'已訂購',arrived:'已到貨待通知/取書',picked:'已取書',cancelled:'已取消'};
     if($('ffPreNotify')){ const arrived=pres.filter(p=>p.status==='arrived');
-      $('ffPreNotify').innerHTML=arrived.length?'<strong>到貨待通知：</strong>'+arrived.map(p=>esc(p.customer)+'《'+esc(p.title)+'》'+esc(p.phone)).join('；'):'目前無到貨待通知客訂'; }
+      $('ffPreNotify').innerHTML=arrived.length?'<strong>到貨待通知：</strong>'+arrived.map(p=>esc(p.customer)+'《'+esc(p.title)+'》'+esc(p.phoneMasked||'***')).join('；'):'目前無到貨待通知客訂'; }
     if($('ffPreBody')) $('ffPreBody').innerHTML=pres.map(p=>`<tr><td>${esc(p.date)}</td><td>${esc(p.customer)}</td><td>${esc(p.title)}</td><td>${p.qty}</td><td>${statusText[p.status]||p.status}</td>
       <td>${p.status==='ordered'?`<button class="btn btn-small" data-ff-pre-arrive="${p.id}">標記到貨</button>`:''}
       ${p.status==='arrived'?`<button class="btn btn-small" data-ff-pre-pick="${p.id}">標記取書</button>`:''}
@@ -16518,5 +16518,16 @@ console.log(D.drillImport('inventory', bad).reportText);
 <script src="next-migration.js"></script>
 <script src="next-audit-log.js"></script>
 <script>document.addEventListener('DOMContentLoaded',function(){try{if(window.NextGoliveP0){var d=document.createElement('div');d.id='goliveP0Panel';document.body.appendChild(d);NextGoliveP0.mount(d,{storage:localStorage});}}catch(e){}});</script>
+<script src="next-insights.js"></script>
+<script src="next11-insights-ui.js"></script>
+<script src="next-isbn-lookup.js"></script>
+<script src="next11-isbn-ui.js"></script>
+<script src="next-preorder-track.js"></script>
+<script src="next11-preorder-ui.js"></script>
+<script>document.addEventListener('DOMContentLoaded',function(){
+try{if(window.Next11InsightsUI){var d=document.createElement('div');d.id='next11InsightsPanel';document.body.appendChild(d);Next11InsightsUI.mount(d,{storage:localStorage,sessionStorage:sessionStorage});}}catch(e){}
+try{if(window.Next11IsbnUI){Next11IsbnUI.mount({storage:localStorage,document:document});}}catch(e){}
+try{if(window.Next11PreorderUI){var d2=document.createElement('div');d2.id='next11PreorderPanel';document.body.appendChild(d2);Next11PreorderUI.mount(d2,{storage:localStorage,onNotify:function(ev){try{var k='twBookPosNotifyOutboxV1';var box=[];try{box=JSON.parse(localStorage.getItem(k)||'[]');if(!Array.isArray(box))box=[];}catch(_){box=[];}var key=(ev&&(ev.orderId||ev.id)||'')+':'+(ev&&ev.status||ev&&ev.type||'');if(!box.some(function(x){return x&&x.key===key;})){box.push({key:key,event:ev,at:new Date().toISOString()});localStorage.setItem(k,JSON.stringify(box));}}catch(_){}}});}}catch(e){}
+});</script>
 </body>
 </html>
