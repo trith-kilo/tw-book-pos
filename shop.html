@@ -3968,4 +3968,274 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
 })();
 </script>
 <script>/* NEXT2 PM glue */document.addEventListener('DOMContentLoaded',function(){try{if(window.TwBookPosDashboard&&TwBookPosDashboard.mountFloatingButton)TwBookPosDashboard.mountFloatingButton();}catch(e){}});</script>
+<script>
+/* next-shop-ux.js — 任務5 顧客體驗: 書店搜尋/推薦/會員
+   作者: 🐧QQ團 deepseek-v4.1-flash (dpsV4.1 F) 產出 searchBooks 核心（credit 0）；
+   其餘邏輯/面板/自測由 PM 組裝。只用 free 模型。
+   軍師原則（個資）: 最小化/去識別/同意/權限——會員只存本機暱稱+點數+同意時間，
+   不存身分證、完整電話、email、地址；推薦純本地計算（同分類/熱銷），不追蹤個資、
+   不外送瀏覽紀錄。資料只在 localStorage 單機，非正式會員系統（無帳號/密碼/跨裝置）。 */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.NextShopUx = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+'use strict';
+var KEYS = { catalog: 'twBookPosCatalogV1', sales: 'twBookPosSalesV1',
+  member: 'twBookPosShopMemberV1' };
+var CONSENT_VERSION = '2026-12-18-v1';
+
+function load(storage, key, fallback) {
+  try { var v = JSON.parse(storage.getItem(key) || 'null'); return v == null ? fallback : v; }
+  catch (_) { return fallback; }
+}
+function norm(s) { return String(s == null ? '' : s).toLowerCase().replace(/[\s\-]/g, ''); }
+/* 分類推斷: catalog 多數無 category 欄位，依書名關鍵字歸類（有 category 時優先用它） */
+var CATEGORY_RULES = [
+  ['地政', /土地|地政|不動產|登記|估價/], ['民法', /民法|信託/],
+  ['行政', /行政|公共政策|公共管理/], ['政治', /政治|憲法/],
+  ['社會', /社會/], ['稅法', /稅/], ['法規', /法規|法學|法律/]
+];
+function categoryOf(book) {
+  if (!book) return '其他';
+  if (book.category) return String(book.category);
+  var t = String(book.title || '');
+  for (var i = 0; i < CATEGORY_RULES.length; i++)
+    if (CATEGORY_RULES[i][1].test(t)) return CATEGORY_RULES[i][0];
+  return book.type === 'magazine' ? '雜誌' : '其他';
+}
+function listCategories(books) {
+  var seen = {};
+  (books || []).forEach(function (b) { seen[categoryOf(b)] = true; });
+  return Object.keys(seen).sort();
+}
+/* --- deepseek-v4.1-flash 產出核心，PM 擴充: ISBN 去連字號、多詞 AND、分類推斷欄位 --- */
+function searchBooks(books, q) {
+  books = Array.isArray(books) ? books : [];
+  var tokens = String(q == null ? '' : q).trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return books.slice();
+  return books.filter(function (b) {
+    var hay = ['title', 'author', 'category', 'id', 'isbn', 'publisher']
+      .map(function (k) { return norm(b && b[k]); }).join('|') + '|' + norm(categoryOf(b));
+    return tokens.every(function (t) { return hay.indexOf(norm(t)) >= 0; });
+  });
+}
+function filterByCategory(books, category) {
+  if (!category || category === '全部') return (books || []).slice();
+  return (books || []).filter(function (b) { return categoryOf(b) === category; });
+}
+/* 熱銷統計: 只讀本機銷售彙總數量（不讀客戶欄位、去識別） */
+function salesCounts(sales) {
+  var counts = {};
+  (Array.isArray(sales) ? sales : []).forEach(function (rec) {
+    var lines = (rec && (rec.items || rec.lines)) || [];
+    if (!Array.isArray(lines)) return;
+    lines.forEach(function (l) {
+      var id = l && String(l.barcode || l.id || '');
+      if (id) counts[id] = (counts[id] || 0) + (Number(l.qty) || 1);
+    });
+  });
+  return counts;
+}
+/* 推薦: 同分類優先，其次熱銷；排除 seed 本身與無庫存；純本地計算不追蹤 */
+function recommend(books, opts) {
+  opts = opts || {};
+  var limit = opts.limit == null ? 6 : opts.limit;
+  var counts = opts.salesCounts || salesCounts(opts.sales);
+  var seed = (books || []).filter(function (b) {
+    return String(b.id || b.isbn) === String(opts.seedId || ''); })[0];
+  var seedCat = seed ? categoryOf(seed) : (opts.category || null);
+  return (books || []).filter(function (b) {
+      return b && String(b.id || b.isbn) !== String(opts.seedId || '') &&
+        b.type !== 'magazine' && (b.stock == null || Number(b.stock) > 0);
+    }).map(function (b) {
+      var same = seedCat && categoryOf(b) === seedCat ? 1 : 0;
+      var hot = counts[String(b.id || b.isbn)] || 0;
+      return { book: b, score: same * 1000 + hot, sameCategory: !!same, sold: hot,
+        reason: same ? '同分類（' + seedCat + '）' : (hot ? '熱銷' : '精選') };
+    }).sort(function (a, b) { return b.score - a.score ||
+        String(a.book.title).localeCompare(String(b.book.title)); })
+    .slice(0, limit);
+}
+
+/* --- 會員（個資最小化）: 只存暱稱/點數/同意；身分證與完整電話一律拒存 --- */
+var SENSITIVE_RE = /(\d{10,}|\b[A-Za-z]\d{9}\b)/; /* 長數字串/身分證格式 */
+function sanitizeMember(input) {
+  input = input || {};
+  var nickname = String(input.nickname || '').trim().slice(0, 20);
+  if (!nickname) return { ok: false, error: '請填暱稱' };
+  if (SENSITIVE_RE.test(nickname))
+    return { ok: false, error: '暱稱不可含身分證字號或完整電話（個資最小化）' };
+  if (input.consent !== true)
+    return { ok: false, error: '需勾選同意本機儲存暱稱與點數' };
+  var points = Math.max(0, Math.floor(Number(input.points) || 0));
+  /* 白名單欄位: phone/email/address/idNumber 等一律不帶入 */
+  return { ok: true, member: { nickname: nickname, points: points,
+    consent: true, consentVersion: CONSENT_VERSION,
+    consentAt: input.consentAt || new Date().toISOString() } };
+}
+function saveMember(storage, input) {
+  var r = sanitizeMember(input);
+  if (!r.ok) return r;
+  storage.setItem(KEYS.member, JSON.stringify(r.member));
+  return r;
+}
+function loadMember(storage) {
+  var m = load(storage, KEYS.member, null);
+  if (!m || !m.nickname || m.consent !== true) return null;
+  return { nickname: String(m.nickname).slice(0, 20),
+    points: Math.max(0, Math.floor(Number(m.points) || 0)),
+    consentVersion: m.consentVersion || null, consentAt: m.consentAt || null };
+}
+function deleteMember(storage) { storage.removeItem(KEYS.member); return { ok: true }; }
+/* 電話僅供畫面遮罩顯示、不儲存: 09xx***123 */
+function maskPhone(phone) {
+  var d = String(phone == null ? '' : phone).replace(/\D/g, '');
+  return d.length >= 7 ? d.slice(0, 4) + '***' + d.slice(-3) : '***';
+}
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+  return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+/* 面板 mount: opts {getBooks(), storage, onAdd(id)}；搜尋/推薦/會員三區 */
+function mount(el, opts) {
+  opts = opts || {};
+  if (!el || typeof document === 'undefined') return { ok: false, error: 'mount 元素不存在' };
+  var storage = opts.storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+  var getBooks = opts.getBooks || function () {
+    var c = storage ? load(storage, KEYS.catalog, {}) : {};
+    return Object.values(c);
+  };
+  el.innerHTML =
+    '<section class="next-shop-ux" style="background:#fff;border-radius:12px;padding:16px;margin:16px 0">' +
+    '<h2>找書與推薦</h2>' +
+    '<input data-ux-q placeholder="搜尋書名／作者／分類／ISBN（可多詞）" aria-label="搜尋書籍">' +
+    '<select data-ux-cat aria-label="分類"></select>' +
+    '<div data-ux-results></div>' +
+    '<h3>為你推薦（同分類／熱銷，本機計算不追蹤）</h3><div data-ux-rec></div>' +
+    '<h3>會員（本機暱稱＋點數）</h3><div data-ux-member></div>' +
+    '<label>暱稱<input data-ux-nick maxlength="20" placeholder="只存暱稱，不存身分證／完整電話"></label>' +
+    '<label style="display:block"><input type="checkbox" data-ux-consent style="width:auto"> ' +
+    '我同意在本機瀏覽器儲存暱稱與點數（可隨時刪除，不外送、不追蹤）</label>' +
+    '<button data-ux-save type="button">儲存會員</button> ' +
+    '<button data-ux-del type="button">刪除我的本機資料</button>' +
+    '<p data-ux-msg role="status"></p></section>';
+  var qEl = el.querySelector('[data-ux-q]'), catEl = el.querySelector('[data-ux-cat]'),
+      resEl = el.querySelector('[data-ux-results]'), recEl = el.querySelector('[data-ux-rec]'),
+      memEl = el.querySelector('[data-ux-member]'), msgEl = el.querySelector('[data-ux-msg]');
+  function card(b, extra) {
+    return '<div style="display:inline-block;vertical-align:top;width:170px;margin:6px">' +
+      (b.cover ? '<img src="' + esc(b.cover) + '" alt="" style="width:100%;height:150px;object-fit:contain">' : '') +
+      '<div>' + esc(b.title) + '</div><div>' + esc(categoryOf(b)) +
+      (b.author ? '・' + esc(b.author) : '') + '</div><div><b>' + esc(b.price) + ' 元</b>' +
+      (extra ? ' ' + esc(extra) : '') + '</div>' +
+      '<button type="button" data-ux-add="' + esc(b.id || b.isbn) + '">加入購物車</button></div>';
+  }
+  function bindAdd(container) {
+    container.querySelectorAll('[data-ux-add]').forEach(function (btn) {
+      btn.onclick = function () {
+        if (opts.onAdd) opts.onAdd(btn.getAttribute('data-ux-add'));
+        msgEl.textContent = '已加入購物車';
+        renderRec(btn.getAttribute('data-ux-add'));
+      };
+    });
+  }
+  function renderRec(seedId) {
+    var sales = storage ? load(storage, KEYS.sales, []) : [];
+    var recs = recommend(getBooks(), { seedId: seedId, sales: sales, limit: 6 });
+    recEl.innerHTML = recs.length ? recs.map(function (r) {
+      return card(r.book, '・' + r.reason); }).join('') : '<p>尚無推薦</p>';
+    bindAdd(recEl);
+  }
+  function renderMember() {
+    var m = storage ? loadMember(storage) : null;
+    memEl.innerHTML = m ? '<p>' + esc(m.nickname) + '，點數 <b>' + m.points +
+      '</b>（本機顯示，正式點數以後台為準）</p>' : '<p>尚未設定本機會員</p>';
+  }
+  function render() {
+    var books = getBooks().filter(function (b) { return b && b.type !== 'magazine'; });
+    var cats = ['全部'].concat(listCategories(books));
+    if (catEl.options.length !== cats.length)
+      catEl.innerHTML = cats.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('');
+    var found = searchBooks(filterByCategory(books, catEl.value), qEl.value);
+    resEl.innerHTML = found.length ? found.slice(0, 24).map(function (b) { return card(b); }).join('')
+      : '<p>查無書籍，換個關鍵字試試</p>';
+    bindAdd(resEl);
+  }
+  qEl.oninput = render; catEl.onchange = render;
+  el.querySelector('[data-ux-save]').onclick = function () {
+    if (!storage) { msgEl.textContent = '本機儲存不可用'; return; }
+    var cur = loadMember(storage);
+    var r = saveMember(storage, { nickname: el.querySelector('[data-ux-nick]').value,
+      points: cur ? cur.points : 0, consent: el.querySelector('[data-ux-consent]').checked });
+    msgEl.textContent = r.ok ? '會員已儲存於本機' : r.error;
+    if (r.ok) renderMember();
+  };
+  el.querySelector('[data-ux-del]').onclick = function () {
+    if (storage) deleteMember(storage);
+    msgEl.textContent = '本機會員資料已刪除'; renderMember();
+  };
+  render(); renderRec(null); renderMember();
+  return { ok: true, render: render };
+}
+
+return { KEYS: KEYS, CONSENT_VERSION: CONSENT_VERSION, categoryOf: categoryOf,
+  listCategories: listCategories, searchBooks: searchBooks, filterByCategory: filterByCategory,
+  salesCounts: salesCounts, recommend: recommend, sanitizeMember: sanitizeMember,
+  saveMember: saveMember, loadMember: loadMember, deleteMember: deleteMember,
+  maskPhone: maskPhone, mount: mount };
+});
+
+if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
+  const assert = require('assert');
+  const U = module.exports;
+  const books = [
+    { id: '9786269316106', title: '土地登記實務學霸筆記書', author: '時旭', price: 650, stock: 10, type: 'book' },
+    { id: '9786269316113', title: '民法概要學霸筆記書', author: '雅晴', price: 580, stock: 10, type: 'book' },
+    { id: '9786269982837', title: '土地法規學霸筆記書', author: '某甲', price: 600, stock: 0, type: 'book' },
+    { id: '9786269726639', title: '憲法狂作題本', author: '某乙', price: 680, stock: 5, type: 'book', category: '政治' }
+  ];
+  assert.strictEqual(U.searchBooks(books, '').length, 4);
+  assert.strictEqual(U.searchBooks(books, '土地')[0].id, '9786269316106');
+  assert.strictEqual(U.searchBooks(books, '時旭').length, 1, '作者搜尋');
+  assert.strictEqual(U.searchBooks(books, '978-626-9316106').length, 1, 'ISBN 去連字號');
+  assert.strictEqual(U.searchBooks(books, '土地 時旭').length, 1, '多詞 AND');
+  assert.strictEqual(U.searchBooks(books, '地政').length, 2, '分類推斷搜尋');
+  assert.strictEqual(U.categoryOf(books[3]), '政治');
+  // 推薦: 同分類優先、排除 seed 與無庫存、熱銷加分
+  const rec = U.recommend(books, { seedId: '9786269316106',
+    sales: [{ items: [{ barcode: '9786269726639', qty: 9 }] }], limit: 3 });
+  assert.ok(!rec.some(r => r.book.id === '9786269316106'), '排除 seed');
+  assert.ok(!rec.some(r => r.book.id === '9786269982837'), '排除無庫存');
+  assert.strictEqual(rec[0].book.id, '9786269726639'); assert.strictEqual(rec[0].reason, '熱銷');
+  // 會員: 同意必填、敏感資料拒存、白名單欄位
+  const m = {}; const st = { getItem: k => m[k] ?? null, setItem: (k, v) => { m[k] = v; },
+    removeItem: k => { delete m[k]; } };
+  assert.strictEqual(U.saveMember(st, { nickname: '小明', consent: false }).ok, false);
+  assert.strictEqual(U.saveMember(st, { nickname: '0912345678', consent: true }).ok, false, '完整電話拒存');
+  assert.strictEqual(U.saveMember(st, { nickname: 'A123456789', consent: true }).ok, false, '身分證拒存');
+  const ok = U.saveMember(st, { nickname: '小明', points: 120, consent: true,
+    phone: '0912345678', idNumber: 'A123456789', email: 'x@y.z' });
+  assert.strictEqual(ok.ok, true);
+  assert.ok(!/0912345678|A123456789|x@y/.test(m[U.KEYS.member]), '敏感欄位不得入庫');
+  assert.strictEqual(U.loadMember(st).points, 120);
+  assert.strictEqual(U.maskPhone('0912345678'), '0912***678');
+  U.deleteMember(st); assert.strictEqual(U.loadMember(st), null);
+  console.log('next-shop-ux self-test PASS (search title/author/category/ISBN, recommend same-cat/hot, member consent+minimization)');
+}
+
+</script>
+<script>/* NEXT4 PM glue: NextShopUx mount（搜尋/推薦/會員） */
+(function(){try{
+  var host=document.createElement('div');host.id='nextShopUxHost';
+  var cartEl=document.querySelector('.cart');
+  if(cartEl&&cartEl.parentNode)cartEl.parentNode.insertBefore(host,cartEl);
+  else document.querySelector('main').appendChild(host);
+  window.NextShopUx.mount(host,{
+    getBooks:function(){return Object.values(catalog);},
+    onAdd:function(id){var b=catalog[id];if(!b)return;
+      if((cart[id]||0)>=(b.stock||0)){document.getElementById('msg').textContent='已達庫存上限';return;}
+      cart[id]=(cart[id]||0)+1;renderCart();}
+  });
+}catch(e){if(window.console)console.error('NextShopUx mount failed',e);}})();
+</script>
 </body></html>

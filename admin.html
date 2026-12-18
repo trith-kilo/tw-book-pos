@@ -16499,5 +16499,11 @@ console.log(D.drillImport('inventory', bad).reportText);
 
 </script>
 <script>document.addEventListener('DOMContentLoaded',function(){try{TwBookPosRealtimeStatus.mountRealtimeStatusPanel({storage:localStorage});}catch(e){}try{TwBookPosBackupPerf.mountBackupPerfPanel({storage:localStorage});TwBookPosBackupPerf.maybeAutoBackup(localStorage);}catch(e){}});</script>
+<script src="next-realtime-check.js"></script>
+<script src="next-perf.js"></script>
+<script>document.addEventListener('DOMContentLoaded',function(){try{if(window.NextRealtimeCheck)NextRealtimeCheck.mount({storage:localStorage});}catch(e){}try{if(window.NextPerf)NextPerf.mount({storage:localStorage});}catch(e){}});</script>
+<script src="next-golive-final.js"></script>
+<script src="next-line-golive.js"></script>
+<script>document.addEventListener('DOMContentLoaded',function(){try{if(window.NextGoliveFinal&&NextGoliveFinal.mount){var d=document.createElement('div');document.body.appendChild(d);NextGoliveFinal.mount(d,{storage:localStorage});}}catch(e){}try{if(window.NextLineGolive&&NextLineGolive.mount){var d2=document.createElement('div');document.body.appendChild(d2);NextLineGolive.mount(d2,{storage:localStorage});}}catch(e){}});</script>
 </body>
 </html>
