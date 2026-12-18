@@ -115,3 +115,9 @@ print(POS.daily_summary(pos))
 - 後台新增分頁：雲端同步（同步檔）、LINE通知（Messaging API payload，LINE Notify 已停服）、網路訂單、進貨自動化、財務串接（會計 CSV/月結）。
 - 新增 shop.html 網路書店前台（24 本、封面、購物車、下單，訂單存 localStorage）。
 - 詳見 OVERNIGHT-LOG.md（含誠實限制與作者分工）。
+
+## 下一階段（2026-12-18，NEXT-PHASE-SPEC.md）
+1. 真後端骨架：後台「後端/AI/匯入」分頁 Supabase 設定/連線測試/同步上傳下載、離線佇列（next-backend.js，👹 NVIDIA Qwen4）。誠實限制：未正式開通，需 Jesus 帳號建專案、建表、RLS；service_role 拒存前端。
+2. AI 客服與推薦：本機規則版（next-ai.js，🦁 OP獅團 glm 429 改 super-vl 代打），後台與 shop.html 客服小工具，不需 key、非真 LLM。
+3. 手機版 mobile.html：掃碼盤點/行動收銀/查庫存（next-mobile.js，🐧 QQ團 hy4flash-free），相機掃碼需瀏覽器支援。
+4. 實際資料匯入：templates/ 三份 CSV 範本，後台預覽驗證後匯入庫存/供應商/客戶（next-import.js，🐧 QQ團）。
