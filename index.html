@@ -942,7 +942,7 @@
         });
       }
 
-      const discountRate = parseFloat(document.getElementById('discountInput').value) / 100 || 0;
+      const discountRate = Math.min(100, Math.max(0, parseFloat(document.getElementById('discountInput').value) || 0)) / 100;
       const discountAmount = totalBefore * discountRate;
       let total = Math.round(totalBefore - discountAmount);
       let ffAdj = {promoAmount:0, pointsUsed:0, pointsAmount:0, earned:0};
@@ -975,18 +975,9 @@
         `;
       }
 
-      receiptHtml += `
-        <div class="receipt-total">
-          <span>總計</span>
-          <span id="receiptTotal">${total.toLocaleString()}元</span>
-        </div>
-        <div class="receipt-payment">
-          付款方式: ${payment === 'cash' ? '現金' : payment === 'credit' ? '信用卡' : payment === 'account' ? '賒帳' : '行動支付'}
-        </div>
-      `;
 
       document.getElementById('receiptItems').innerHTML = receiptHtml;
-      document.getElementById('receiptTotal').textContent = total.toLocaleString() + '元';
+      document.getElementById('receiptTotal').textContent = total.toLocaleString();
       document.getElementById('receiptPayment').textContent = `付款方式: ${payment === 'cash' ? '現金' : payment === 'credit' ? '信用卡' : payment === 'account' ? '賒帳' : '行動支付'}`;
       document.getElementById('receiptSection').style.display = 'block';
       document.getElementById('checkoutSection').style.display = 'none';
@@ -1033,7 +1024,7 @@
     function renderDailySummary() {
       const summary = readDailySummary();
       document.getElementById('summaryCount').textContent = summary.count;
-      document.getElementById('summaryTotal').textContent = summary.total.toLocaleString() + '元';
+      document.getElementById('summaryTotal').textContent = summary.total.toLocaleString();
       document.getElementById('dailySummary').style.display = summary.count ? 'block' : 'none';
     }
     function updateDailySummary(items, total, payment) {

@@ -63,6 +63,10 @@ const onShopMakeOrder = (cart, catalog, form) => {
     total += subtotal
   }
 
+  if (items.length === 0) {
+    return { ok: false, errors: ['cart is empty'], order: null }
+  }
+
   const order = {
     id: `SHOP${Date.now()}`,
     createdAt: new Date().toISOString(),
@@ -79,8 +83,6 @@ const onShopValidateForm = (form) => {
   const errors = []
   if (!form.name) errors.push('name is required')
   if (!form.phone) errors.push('phone is required')
-  if (!form.email) errors.push('email is required')
-  if (!form.address) errors.push('address is required')
   return errors
 }
 
@@ -90,8 +92,8 @@ let cart={};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function render(){const q=document.getElementById('q').value.trim();
  const items=Object.values(catalog).filter(b=>b.type!=='magazine'&&(!q||b.title.includes(q)||String(b.id).includes(q)));
- document.getElementById('grid').innerHTML=items.map(b=>`<div class="card">${b.cover?`<img src="${b.cover}" alt="">`:''}<h3>${esc(b.title)}</h3><p>ISBN ${esc(b.id)}</p><p><b>${b.price} 元</b> 庫存 ${b.stock??'-'}</p><button data-add="${esc(b.id)}" ${!b.stock?'disabled':''}>加入購物車</button></div>`).join('')||'<p>查無書籍</p>';
- document.querySelectorAll('[data-add]').forEach(btn=>btn.onclick=()=>{cart[btn.dataset.add]=(cart[btn.dataset.add]||0)+1;renderCart();});
+ document.getElementById('grid').innerHTML=items.map(b=>`<div class="card">${b.cover?`<img src="${esc(b.cover)}" alt="">`:''}<h3>${esc(b.title)}</h3><p>ISBN ${esc(b.id)}</p><p><b>${b.price} 元</b> 庫存 ${b.stock??'-'}</p><button data-add="${esc(b.id)}" ${!b.stock?'disabled':''}>加入購物車</button></div>`).join('')||'<p>查無書籍</p>';
+ document.querySelectorAll('[data-add]').forEach(btn=>btn.onclick=()=>{const b=catalog[btn.dataset.add];if(b&&((cart[btn.dataset.add]||0)>=(b.stock||0))){document.getElementById('msg').textContent='已達庫存上限';return;}cart[btn.dataset.add]=(cart[btn.dataset.add]||0)+1;renderCart();});
  renderCart();}
 function renderCart(){const r=onShopCartTotal(cart,catalog);
  document.getElementById('cartList').innerHTML=r.items.length?r.items.map(i=>`<div>${esc(i.title)} x${i.qty} = ${i.subtotal} <button data-del="${esc(i.barcode)}">移除</button></div>`).join(''):'尚無商品';
