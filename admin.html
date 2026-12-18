@@ -1944,9 +1944,9 @@ function adminTabsHtml() {
 
 function adminPanelsHtml() {
   const membersForm = `<form>
-    <label>ffMemberName: <input type="text" id="ffMemberName"></label>
-    <label>ffMemberPhone: <input type="text" id="ffMemberPhone"></label>
-    <label>ffMemberPoints: <input type="number" id="ffMemberPoints"></label>
+    <label>會員姓名: <input type="text" id="ffMemberName"></label>
+    <label>會員電話: <input type="text" id="ffMemberPhone"></label>
+    <label>會員點數: <input type="number" id="ffMemberPoints"></label>
     <input type="hidden" id="ffMemberEditId">
     <button type="button" class="btn btn-small" id="ffMemberSaveBtn">儲存會員</button>
   </form>
@@ -1955,11 +1955,11 @@ function adminPanelsHtml() {
   </tbody>`;
 
   const membersPromoForm = `<form>
-    <label>ffPromoName: <input type="text" id="ffPromoName"></label>
-    <label>ffPromoType: <select id="ffPromoType"><option value="threshold">滿額折扣</option><option value="b2g1">買二送一</option></select></label>
-    <label>ffPromoThreshold: <input type="number" id="ffPromoThreshold"></label>
-    <label>ffPromoOff: <input type="number" id="ffPromoOff"></label>
-    <label>ffPromoBarcode: <input type="text" id="ffPromoBarcode"></label>
+    <label>促銷名稱: <input type="text" id="ffPromoName"></label>
+    <label>促銷類型: <select id="ffPromoType"><option value="threshold">滿額折扣</option><option value="b2g1">買二送一</option></select></label>
+    <label>滿額門檻: <input type="number" id="ffPromoThreshold"></label>
+    <label>折抵金額: <input type="number" id="ffPromoOff"></label>
+    <label>促銷條碼: <input type="text" id="ffPromoBarcode"></label>
     <button type="button" class="btn btn-small" id="ffPromoSaveBtn">儲存促銷</button>
   </form>
   <tbody id="ffPromoBody">
@@ -1967,8 +1967,8 @@ function adminPanelsHtml() {
   </tbody>`;
 
   const pointsRule = `<form>
-    <label>ffPointsPerDollar: <input type="number" id="ffPointsPerDollar"></label>
-    <label>ffPointValue: <input type="number" id="ffPointValue"></label>
+    <label>每滿金額累1點(元): <input type="number" id="ffPointsPerDollar"></label>
+    <label>每點折抵(元): <input type="number" id="ffPointValue"></label>
     <button type="button" class="btn btn-small" id="ffPointsSaveBtn">儲存點數規則</button>
   </form>`;
 
@@ -1985,16 +1985,16 @@ function adminPanelsHtml() {
   <table><thead><tr><th>日期</th><th>客戶</th><th>書名</th><th>數量</th><th>狀態</th><th>操作</th></tr></thead><tbody id="ffPreBody"></tbody></table>`;
 
   const warehouseForm = `<form>
-    <label>ffWhName: <input type="text" id="ffWhName"></label>
+    <label>倉庫名稱: <input type="text" id="ffWhName"></label>
     <button type="button" class="btn btn-small" id="ffWhSaveBtn">新增倉庫</button>
   </form>
   <div id="ffWhList">倉庫清單</div>`;
 
   const transferForm = `<form>
-    <label>ffTrProduct: <select id="ffTrProduct"></select></label>
-    <label>ffTrFrom: <select id="ffTrFrom"></select></label>
-    <label>ffTrTo: <select id="ffTrTo"></select></label>
-    <label>ffTrQty: <input type="number" id="ffTrQty"></label>
+    <label>調撥商品: <select id="ffTrProduct"></select></label>
+    <label>來源倉庫: <select id="ffTrFrom"></select></label>
+    <label>目的倉庫: <select id="ffTrTo"></select></label>
+    <label>調撥數量: <input type="number" id="ffTrQty"></label>
     <button type="button" class="btn btn-small" id="ffTrSaveBtn">執行調撥</button>
   </form>
   <tbody id="ffTrBody">
@@ -2002,8 +2002,8 @@ function adminPanelsHtml() {
   </tbody>`;
 
   const labelForm = `<form>
-    <label>ffLabelProduct: <select id="ffLabelProduct"></select></label>
-    <label>ffLabelCopies: <input type="number" id="ffLabelCopies"></label>
+    <label>標籤商品: <select id="ffLabelProduct"></select></label>
+    <label>列印份數: <input type="number" id="ffLabelCopies"></label>
     <button type="button" class="btn btn-small" id="ffLabelPrintBtn">列印標籤</button>
   </form>
   <small>條紋為模擬圖形</small>`;
@@ -2019,8 +2019,8 @@ function adminPanelsHtml() {
   </div>`;
 
   const invoiceSetup = `<div>
-    <label>ffInvoicePrefix: <input type="text" id="ffInvoicePrefix"></label>
-    <label>ffInvoiceNext: <input type="number" id="ffInvoiceNext"></label>
+    <label>發票字軌: <input type="text" id="ffInvoicePrefix"></label>
+    <label>發票下一號: <input type="number" id="ffInvoiceNext"></label>
     <button class="btn btn-small" id="ffInvoiceSaveBtn">儲存</button>
   </div>`;
 

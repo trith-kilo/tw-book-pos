@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>知識達網路書城｜依老師找書（公職・證照考用書）</title><style>
 :root{--teal:#0e9f8a;--teal-d:#0b7d6c;--yellow:#ffc61a;--coral:#ff5a5f;--ink:#223;--mut:#778;--bg:#f4f7f6}
 *{box-sizing:border-box}body{font-family:"Noto Sans TC",system-ui,sans-serif;margin:0;background:var(--bg);color:var(--ink)}
@@ -58,11 +58,79 @@ footer{background:#fff;margin-top:30px;padding:24px 16px;color:var(--mut);font-s
 footer .in{max-width:1180px;margin:auto}
 .linefab{position:fixed;right:16px;bottom:86px;background:var(--yellow);color:var(--ink);border-radius:999px;padding:12px 20px;font-weight:700;box-shadow:0 4px 14px #0003;z-index:50}
 @media(max-width:760px){.hero{grid-template-columns:1fr}.quick{grid-template-columns:repeat(2,1fr)}.searchbar{order:3;flex-basis:100%}}
-</style><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0e9f8a"><link rel="icon" href="icon-192.png"></head>
+</style><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0e9f8a"><link rel="icon" href="icon-192.png"><style>/* NEXT14 前台跑版修正 PM組裝 */
+/* === NEXT14 前台跑版修正：浮動元件防重疊（軍師孔明 plan，👹NVIDIA 施工，PM 組裝） === */
+:root{--safe-b:env(safe-area-inset-bottom,0px);--safe-r:env(safe-area-inset-right,0px);--safe-l:env(safe-area-inset-left,0px)}
+html{scroll-padding-bottom:calc(72px + var(--safe-b))}
+body{padding-bottom:calc(64px + var(--safe-b)) !important}
+#autoSyncPanel,#sbSyncPanel,#realtimeBadge,#realtimeBadge+div,.linefab,#tw-dash-fab,#twMsFloatBtn,body>button[data-ms-panel],#twMsPanel,body>div:has(>#npShopAi){box-sizing:border-box !important}
+#autoSyncPanel{left:var(--safe-l) !important;right:auto !important;bottom:var(--safe-b) !important;max-width:min(320px,42vw) !important;max-height:62vh !important;max-height:62dvh !important;overflow:auto !important;z-index:9990 !important}
+#sbSyncPanel{right:var(--safe-r) !important;left:auto !important;bottom:var(--safe-b) !important;width:280px !important;max-width:92vw !important;max-height:62vh !important;max-height:62dvh !important;z-index:9992 !important}
+#sbSyncPanel:has(>#sbSyncContent[style*="block"]),#autoSyncPanel:has(>#autoSyncBody[style*="block"]){z-index:9998 !important;width:min(320px,calc(100vw - 16px)) !important;max-width:calc(100vw - 16px) !important}
+#realtimeBadge{left:calc(8px + var(--safe-l)) !important;right:auto !important;bottom:calc(44px + var(--safe-b)) !important;max-width:calc(100vw - 230px) !important;z-index:9991 !important}
+#realtimeBadge+div{left:calc(8px + var(--safe-l)) !important;right:auto !important;bottom:calc(72px + var(--safe-b)) !important;max-width:min(300px,calc(100vw - 124px)) !important;z-index:9991 !important}
+.linefab,#lineFab{right:calc(16px + var(--safe-r)) !important;bottom:calc(48px + var(--safe-b)) !important;z-index:9994 !important}
+body>div:has(>#npShopAi){right:calc(16px + var(--safe-r)) !important;bottom:calc(104px + var(--safe-b)) !important;width:min(320px,calc(100vw - 32px)) !important;max-width:calc(100vw - 32px) !important;max-height:42vh !important;max-height:42dvh !important;overflow:auto !important;z-index:9993 !important}
+#twMsFloatBtn,body>button[data-ms-panel]{right:calc(16px + var(--safe-r)) !important;bottom:calc(48px + var(--safe-b)) !important;z-index:9996 !important}
+#tw-dash-fab{right:calc(16px + var(--safe-r)) !important;bottom:calc(91px + var(--safe-b)) !important;z-index:9995 !important}
+#twMsPanel{right:calc(16px + var(--safe-r)) !important;bottom:calc(48px + var(--safe-b)) !important;width:min(420px,calc(100vw - 32px)) !important;max-width:calc(100vw - 32px) !important;max-height:calc(100vh - 64px) !important;max-height:calc(100dvh - 64px) !important;z-index:9997 !important}
+@media (min-width:1024px){
+  #realtimeBadge{left:auto !important;right:calc(288px + var(--safe-r)) !important;bottom:var(--safe-b) !important;max-width:calc(100vw - 616px) !important}
+  #realtimeBadge+div{left:auto !important;right:calc(288px + var(--safe-r)) !important;bottom:calc(28px + var(--safe-b)) !important;max-width:260px !important}
+}
+@media (max-width:640px){
+  body{padding-bottom:calc(168px + var(--safe-b)) !important}
+  html{scroll-padding-bottom:calc(176px + var(--safe-b))}
+  #autoSyncPanel{max-width:46vw !important}
+  #sbSyncPanel{width:52vw !important;max-width:52vw !important}
+  #realtimeBadge{max-width:calc(100vw - 16px) !important}
+  .linefab,#lineFab,#twMsFloatBtn,body>button[data-ms-panel]{right:calc(12px + var(--safe-r)) !important;bottom:calc(76px + var(--safe-b)) !important}
+  body>div:has(>#npShopAi){right:calc(12px + var(--safe-r)) !important;bottom:calc(132px + var(--safe-b)) !important;width:min(320px,calc(100vw - 24px)) !important;max-width:calc(100vw - 24px) !important;max-height:38vh !important;max-height:38dvh !important}
+  #tw-dash-fab{right:calc(12px + var(--safe-r)) !important;bottom:calc(119px + var(--safe-b)) !important}
+  #twMsPanel{left:calc(8px + var(--safe-l)) !important;right:calc(8px + var(--safe-r)) !important;width:auto !important;max-width:none !important;bottom:calc(76px + var(--safe-b)) !important;max-height:calc(100vh - 92px) !important;max-height:calc(100dvh - 92px) !important}
+}
+@media print{body{padding-bottom:0 !important}}
+
+/* NEXT14 placeholder（🦸AMD）+ 卡片封面佔位（🦁OP 代打） */
+.searchbar{flex:1 1 260px;min-width:0}
+.searchbar select{flex:0 1 auto;min-width:0;max-width:38%}
+.searchbar input{flex:1 1 auto;min-width:0;width:auto}
+.searchbar button{flex:0 0 auto;white-space:nowrap}
+.searchbar input::placeholder{text-overflow:ellipsis}
+input::placeholder{font-size:.95em}
+.grid{align-items:stretch}
+.card{min-width:0;height:100%}
+.cover-wrap{width:100%;height:210px;flex:0 0 210px}
+.cover-wrap.sm{height:150px;flex-basis:150px}
+.cover-wrap img{display:block;width:100%;height:100%;object-fit:contain}
+.card>.cover-wrap img{height:100%}
+.cover-fallback{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:16px;box-sizing:border-box;overflow:hidden;background:#eef7f5;border:1px dashed #bcd8d2;border-radius:10px;color:var(--mut)}
+.cover-fallback b{font-size:15px;line-height:1.4;color:var(--teal-d);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+.cover-fallback span{font-size:12px}
+.card h3,.ux-title{margin:8px 0 4px;font-size:16px;line-height:1.35;min-height:2.7em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.card .meta{line-height:1.45;min-height:1.45em}
+@media(max-width:760px){
+  .searchbar{order:3;flex-basis:100%;min-width:0}
+  .searchbar select{padding:10px 6px;max-width:34%}
+  .searchbar input{padding:10px 8px;font-size:16px}
+  .searchbar button{padding:10px 14px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr))}
+}
+@media(max-width:480px){
+  .searchbar select{max-width:32%;font-size:14px}
+  .searchbar button{padding:10px 12px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .card{padding:10px}
+  .cover-wrap{height:150px;flex-basis:150px}
+}
+</style><script>/* NEXT14 cover placeholder (OP nano-omni substitute design, PM assembled) */
+window.coverHtml=function(b,sm){var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};var t=esc((b&&b.title)||'未命名書籍');var fb='<div class="cover-fallback" role="img" aria-label="'+t+'（無封面）"><b>'+t+'</b><span>無封面</span></div>';return '<div class="cover-wrap'+(sm?' sm':'')+'">'+((b&&b.cover)?'<img loading="lazy" src="'+esc(b.cover)+'" alt="'+t+'" data-fb="'+esc(fb)+'" onerror="coverErr(this)">':fb)+'</div>';};
+window.coverErr=function(img){img.onerror=null;img.outerHTML=img.dataset.fb||'<div class="cover-fallback"><span>無封面</span></div>';};
+</script></head>
 <body>
 <div class="announce" id="announce">收錄 24 本公職／證照名師用書｜定價 95 折起｜LINE 找書小幫手同步找書<button id="announceX" aria-label="關閉公告">✕</button></div>
 <header class="top"><div class="logo"><b>知識達</b><span>MBA 網路書城</span></div>
-<div class="searchbar"><select id="qScope"><option value="all">找老師＋找書</option><option value="teacher">找老師</option><option value="book">找書</option></select><input id="q" placeholder="輸入老師姓名、書名、書系或品號…"><button id="qBtn">搜尋</button></div>
+<div class="searchbar"><select id="qScope"><option value="all">找老師＋找書</option><option value="teacher">找老師</option><option value="book">找書</option></select><input id="q" placeholder="老師／書名／品號…" title="輸入老師姓名、書名、書系或品號" aria-label="輸入老師姓名、書名、書系或品號"><button id="qBtn">搜尋</button></div>
 <div class="topicons"><a href="admin.html"><i>⚙️</i>後台管理</a><a href="#lineHelp"><i>💬</i>LINE 找書</a></div></header>
 <nav class="main"><div class="in" id="mainNav">
 <button data-nav="all" class="on">全部書目<span class="badge">24本</span></button>
@@ -171,7 +239,7 @@ let cart={};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function render(){const q=document.getElementById('q').value.trim();
  const items=Object.values(catalog).filter(b=>b.type!=='magazine'&&(!q||b.title.includes(q)||String(b.id).includes(q)));
- document.getElementById('grid').innerHTML=items.map(b=>`<div class="card">${b.cover?`<img src="${esc(b.cover)}" alt="">`:''}<h3>${esc(b.title)}</h3><p>ISBN ${esc(b.id)}</p><p><b>${b.price} 元</b> 庫存 ${b.stock??'-'}</p><button data-add="${esc(b.id)}" ${!b.stock?'disabled':''}>加入購物車</button></div>`).join('')||'<p>查無書籍</p>';
+ document.getElementById('grid').innerHTML=items.map(b=>`<div class="card">${coverHtml(b)}<h3>${esc(b.title)}</h3><p class="meta">ISBN ${esc(b.id)}</p><p class="price"><b>${b.price} 元</b> 庫存 ${b.stock??'-'}</p><button class="add" data-add="${esc(b.id)}" ${!b.stock?'disabled':''}>加入購物車</button></div>`).join('')||'<p>查無書籍</p>';
  document.querySelectorAll('[data-add]').forEach(btn=>btn.onclick=()=>{const b=catalog[btn.dataset.add];if(b&&((cart[btn.dataset.add]||0)>=(b.stock||0))){document.getElementById('msg').textContent='已達庫存上限';return;}cart[btn.dataset.add]=(cart[btn.dataset.add]||0)+1;renderCart();});
  renderCart();}
 function renderCart(){const r=onShopCartTotal(cart,catalog);
@@ -4187,7 +4255,7 @@ function mount(el, opts) {
   el.innerHTML =
     '<section class="next-shop-ux" style="background:#fff;border-radius:12px;padding:16px;margin:16px 0">' +
     '<h2>找書與推薦</h2>' +
-    '<input data-ux-q placeholder="搜尋書名／作者／分類／ISBN（可多詞）" aria-label="搜尋書籍">' +
+    '<input data-ux-q placeholder="書名／作者／ISBN" title="搜尋書名／作者／分類／ISBN（可多詞）" aria-label="搜尋書名／作者／分類／ISBN（可多詞）">' +
     '<select data-ux-cat aria-label="分類"></select>' +
     '<div data-ux-results></div>' +
     '<h3>為你推薦（同分類／熱銷，本機計算不追蹤）</h3><div data-ux-rec></div>' +
@@ -4203,8 +4271,7 @@ function mount(el, opts) {
       memEl = el.querySelector('[data-ux-member]'), msgEl = el.querySelector('[data-ux-msg]');
   function card(b, extra) {
     return '<div style="display:inline-block;vertical-align:top;width:170px;margin:6px">' +
-      (b.cover ? '<img src="' + esc(b.cover) + '" alt="" style="width:100%;height:150px;object-fit:contain">' : '') +
-      '<div>' + esc(b.title) + '</div><div>' + esc(categoryOf(b)) +
+      coverHtml(b,true) + '<div class="ux-title">' + esc(b.title) + '</div><div>' + esc(categoryOf(b)) +
       (b.author ? '・' + esc(b.author) : '') + '</div><div><b>' + esc(b.price) + ' 元</b>' +
       (extra ? ' ' + esc(extra) : '') + '</div>' +
       '<button type="button" data-ux-add="' + esc(b.id || b.isbn) + '">加入購物車</button></div>';
@@ -4337,7 +4404,7 @@ window.render=function(){
   return b.title.includes(q)||String(b.id).includes(q)||m.a.includes(q)||m.s.includes(q)||m.e.includes(q);});
  document.getElementById('foundCount').textContent='找到 '+items.length+' 本書';
  document.getElementById('grid').innerHTML=items.map(function(b){var m=meta(b);var off=m.d<1?Math.round(m.d*100)+'折':'';
-  return '<div class="card">'+(b.cover?'<img loading="lazy" src="'+esc(b.cover)+'" alt="">':'')+
+  return '<div class="card">'+coverHtml(b)+
   '<div><span class="pill">'+esc(m.e)+'</span><span class="pill y">'+esc(m.s)+'</span></div><h3>'+esc(b.title)+'</h3>'+
   (m.a?'<button class="authorbtn" data-teacher="'+esc(m.a)+'">'+esc(m.a)+' 老師</button>':'')+
   '<p class="meta">適用：'+esc(m.e)+(m.date?'｜'+esc(m.date.slice(0,7)):'')+'｜品號 '+esc(b.id)+'</p>'+

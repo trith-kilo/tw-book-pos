@@ -2,7 +2,7 @@
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>知識達文化圖書銷售系統</title>
   <style>
     :root {
@@ -470,7 +470,60 @@
       }
     }
   </style>
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1e3a8a"><link rel="icon" href="icon-192.png"></head>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1e3a8a"><link rel="icon" href="icon-192.png"><style>/* NEXT14 前台跑版修正 PM組裝 */
+/* === NEXT14 前台跑版修正：浮動元件防重疊（軍師孔明 plan，👹NVIDIA 施工，PM 組裝） === */
+:root{--safe-b:env(safe-area-inset-bottom,0px);--safe-r:env(safe-area-inset-right,0px);--safe-l:env(safe-area-inset-left,0px)}
+html{scroll-padding-bottom:calc(72px + var(--safe-b))}
+body{padding-bottom:calc(64px + var(--safe-b)) !important}
+#autoSyncPanel,#sbSyncPanel,#realtimeBadge,#realtimeBadge+div,.linefab,#tw-dash-fab,#twMsFloatBtn,body>button[data-ms-panel],#twMsPanel,body>div:has(>#npShopAi){box-sizing:border-box !important}
+#autoSyncPanel{left:var(--safe-l) !important;right:auto !important;bottom:var(--safe-b) !important;max-width:min(320px,42vw) !important;max-height:62vh !important;max-height:62dvh !important;overflow:auto !important;z-index:9990 !important}
+#sbSyncPanel{right:var(--safe-r) !important;left:auto !important;bottom:var(--safe-b) !important;width:280px !important;max-width:92vw !important;max-height:62vh !important;max-height:62dvh !important;z-index:9992 !important}
+#sbSyncPanel:has(>#sbSyncContent[style*="block"]),#autoSyncPanel:has(>#autoSyncBody[style*="block"]){z-index:9998 !important;width:min(320px,calc(100vw - 16px)) !important;max-width:calc(100vw - 16px) !important}
+#realtimeBadge{left:calc(8px + var(--safe-l)) !important;right:auto !important;bottom:calc(44px + var(--safe-b)) !important;max-width:calc(100vw - 230px) !important;z-index:9991 !important}
+#realtimeBadge+div{left:calc(8px + var(--safe-l)) !important;right:auto !important;bottom:calc(72px + var(--safe-b)) !important;max-width:min(300px,calc(100vw - 124px)) !important;z-index:9991 !important}
+.linefab,#lineFab{right:calc(16px + var(--safe-r)) !important;bottom:calc(48px + var(--safe-b)) !important;z-index:9994 !important}
+body>div:has(>#npShopAi){right:calc(16px + var(--safe-r)) !important;bottom:calc(104px + var(--safe-b)) !important;width:min(320px,calc(100vw - 32px)) !important;max-width:calc(100vw - 32px) !important;max-height:42vh !important;max-height:42dvh !important;overflow:auto !important;z-index:9993 !important}
+#twMsFloatBtn,body>button[data-ms-panel]{right:calc(16px + var(--safe-r)) !important;bottom:calc(48px + var(--safe-b)) !important;z-index:9996 !important}
+#tw-dash-fab{right:calc(16px + var(--safe-r)) !important;bottom:calc(91px + var(--safe-b)) !important;z-index:9995 !important}
+#twMsPanel{right:calc(16px + var(--safe-r)) !important;bottom:calc(48px + var(--safe-b)) !important;width:min(420px,calc(100vw - 32px)) !important;max-width:calc(100vw - 32px) !important;max-height:calc(100vh - 64px) !important;max-height:calc(100dvh - 64px) !important;z-index:9997 !important}
+@media (min-width:1024px){
+  #realtimeBadge{left:auto !important;right:calc(288px + var(--safe-r)) !important;bottom:var(--safe-b) !important;max-width:calc(100vw - 616px) !important}
+  #realtimeBadge+div{left:auto !important;right:calc(288px + var(--safe-r)) !important;bottom:calc(28px + var(--safe-b)) !important;max-width:260px !important}
+}
+@media (max-width:640px){
+  body{padding-bottom:calc(168px + var(--safe-b)) !important}
+  html{scroll-padding-bottom:calc(176px + var(--safe-b))}
+  #autoSyncPanel{max-width:46vw !important}
+  #sbSyncPanel{width:52vw !important;max-width:52vw !important}
+  #realtimeBadge{max-width:calc(100vw - 16px) !important}
+  .linefab,#lineFab,#twMsFloatBtn,body>button[data-ms-panel]{right:calc(12px + var(--safe-r)) !important;bottom:calc(76px + var(--safe-b)) !important}
+  body>div:has(>#npShopAi){right:calc(12px + var(--safe-r)) !important;bottom:calc(132px + var(--safe-b)) !important;width:min(320px,calc(100vw - 24px)) !important;max-width:calc(100vw - 24px) !important;max-height:38vh !important;max-height:38dvh !important}
+  #tw-dash-fab{right:calc(12px + var(--safe-r)) !important;bottom:calc(119px + var(--safe-b)) !important}
+  #twMsPanel{left:calc(8px + var(--safe-l)) !important;right:calc(8px + var(--safe-r)) !important;width:auto !important;max-width:none !important;bottom:calc(76px + var(--safe-b)) !important;max-height:calc(100vh - 92px) !important;max-height:calc(100dvh - 92px) !important}
+}
+@media print{body{padding-bottom:0 !important}}
+
+/* NEXT14 placeholder + 卡片對齊（🦸AMD） */
+.barcode-input input{flex:1 1 260px;width:auto;min-width:0}
+.barcode-input input::placeholder{text-overflow:ellipsis}
+.demo-products{grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));align-items:stretch}
+.product-card{display:flex;flex-direction:column;height:100%;box-sizing:border-box;min-width:0}
+.product-card .product-cover,.product-card .cover-fallback{flex:none;align-self:center}
+.product-card .product-code{overflow-wrap:anywhere}
+.product-card .product-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;line-height:1.4;min-height:2.8em}
+.product-card .product-price{margin-top:auto;padding-top:8px}
+@media(max-width:640px){
+  .barcode-input{gap:8px}
+  .barcode-input input{flex:1 1 100%;min-width:0;font-size:16px}
+  .demo-products{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+}
+@media(max-width:480px){
+  .demo-products{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .product-card{padding:12px}
+  .product-card .product-cover,.product-card .cover-fallback{width:96px;height:128px}
+  .product-card .product-price{font-size:1.1rem}
+}
+</style></head>
 <body>
   <div class="container">
     <h1>知識達文化圖書銷售系統</h1>
@@ -479,7 +532,7 @@
     <!-- Header actions -->
     <div class="header-actions">
       <div class="barcode-input">
-        <input type="text" id="barcodeInput" placeholder="掃描條碼或輸入 EAN-13 (978/977/471)" aria-label="條碼輸入">
+        <input type="text" id="barcodeInput" placeholder="掃描或輸入條碼" title="掃描條碼或輸入 EAN-13（978/977/471）" aria-label="掃描條碼或輸入 EAN-13（978/977/471）">
         <button class="btn btn-primary" id="addBtn">加入購物車</button>
       </div>
       <span class="barcode-status" id="statusText">請掃描條碼開始</span>
@@ -1429,9 +1482,9 @@ function adminTabsHtml() {
 
 function adminPanelsHtml() {
   const membersForm = `<form>
-    <label>ffMemberName: <input type="text" id="ffMemberName"></label>
-    <label>ffMemberPhone: <input type="text" id="ffMemberPhone"></label>
-    <label>ffMemberPoints: <input type="number" id="ffMemberPoints"></label>
+    <label>會員姓名: <input type="text" id="ffMemberName"></label>
+    <label>會員電話: <input type="text" id="ffMemberPhone"></label>
+    <label>會員點數: <input type="number" id="ffMemberPoints"></label>
     <input type="hidden" id="ffMemberEditId">
     <button type="button" class="btn btn-small" id="ffMemberSaveBtn">儲存會員</button>
   </form>
@@ -1440,11 +1493,11 @@ function adminPanelsHtml() {
   </tbody>`;
 
   const membersPromoForm = `<form>
-    <label>ffPromoName: <input type="text" id="ffPromoName"></label>
-    <label>ffPromoType: <select id="ffPromoType"><option value="threshold">滿額折扣</option><option value="b2g1">買二送一</option></select></label>
-    <label>ffPromoThreshold: <input type="number" id="ffPromoThreshold"></label>
-    <label>ffPromoOff: <input type="number" id="ffPromoOff"></label>
-    <label>ffPromoBarcode: <input type="text" id="ffPromoBarcode"></label>
+    <label>促銷名稱: <input type="text" id="ffPromoName"></label>
+    <label>促銷類型: <select id="ffPromoType"><option value="threshold">滿額折扣</option><option value="b2g1">買二送一</option></select></label>
+    <label>滿額門檻: <input type="number" id="ffPromoThreshold"></label>
+    <label>折抵金額: <input type="number" id="ffPromoOff"></label>
+    <label>促銷條碼: <input type="text" id="ffPromoBarcode"></label>
     <button type="button" class="btn btn-small" id="ffPromoSaveBtn">儲存促銷</button>
   </form>
   <tbody id="ffPromoBody">
@@ -1452,18 +1505,18 @@ function adminPanelsHtml() {
   </tbody>`;
 
   const pointsRule = `<form>
-    <label>ffPointsPerDollar: <input type="number" id="ffPointsPerDollar"></label>
-    <label>ffPointValue: <input type="number" id="ffPointValue"></label>
+    <label>每滿金額累1點(元): <input type="number" id="ffPointsPerDollar"></label>
+    <label>每點折抵(元): <input type="number" id="ffPointValue"></label>
     <button type="button" class="btn btn-small" id="ffPointsSaveBtn">儲存點數規則</button>
   </form>`;
 
   const preorderForm = `<form>
-    <label>ffPreCustomer: <input type="text" id="ffPreCustomer"></label>
-    <label>ffPrePhone: <input type="text" id="ffPrePhone"></label>
-    <label>ffPreBarcode: <input type="text" id="ffPreBarcode"></label>
-    <label>ffPreTitle: <input type="text" id="ffPreTitle"></label>
-    <label>ffPreQty: <input type="number" id="ffPreQty"></label>
-    <label>ffPrePrice: <input type="number" id="ffPrePrice"></label>
+    <label>客戶: <input type="text" id="ffPreCustomer"></label>
+    <label>電話: <input type="text" id="ffPrePhone"></label>
+    <label>條碼: <input type="text" id="ffPreBarcode"></label>
+    <label>書名: <input type="text" id="ffPreTitle"></label>
+    <label>數量: <input type="number" id="ffPreQty"></label>
+    <label>價格: <input type="number" id="ffPrePrice"></label>
     <button type="button" class="btn btn-small" id="ffPreSaveBtn">建立客訂</button>
   </form>
   <div id="ffPreNotify">待通知區</div>
@@ -1472,16 +1525,16 @@ function adminPanelsHtml() {
   </tbody>`;
 
   const warehouseForm = `<form>
-    <label>ffWhName: <input type="text" id="ffWhName"></label>
+    <label>倉庫名稱: <input type="text" id="ffWhName"></label>
     <button type="button" class="btn btn-small" id="ffWhSaveBtn">新增倉庫</button>
   </form>
   <div id="ffWhList">倉庫清單</div>`;
 
   const transferForm = `<form>
-    <label>ffTrProduct: <select id="ffTrProduct"></select></label>
-    <label>ffTrFrom: <select id="ffTrFrom"></select></label>
-    <label>ffTrTo: <select id="ffTrTo"></select></label>
-    <label>ffTrQty: <input type="number" id="ffTrQty"></label>
+    <label>調撥商品: <select id="ffTrProduct"></select></label>
+    <label>來源倉庫: <select id="ffTrFrom"></select></label>
+    <label>目的倉庫: <select id="ffTrTo"></select></label>
+    <label>調撥數量: <input type="number" id="ffTrQty"></label>
     <button type="button" class="btn btn-small" id="ffTrSaveBtn">執行調撥</button>
   </form>
   <tbody id="ffTrBody">
@@ -1489,8 +1542,8 @@ function adminPanelsHtml() {
   </tbody>`;
 
   const labelForm = `<form>
-    <label>ffLabelProduct: <select id="ffLabelProduct"></select></label>
-    <label>ffLabelCopies: <input type="number" id="ffLabelCopies"></label>
+    <label>標籤商品: <select id="ffLabelProduct"></select></label>
+    <label>列印份數: <input type="number" id="ffLabelCopies"></label>
     <button type="button" class="btn btn-small" id="ffLabelPrintBtn">列印標籤</button>
   </form>
   <small>條紋為模擬圖形</small>`;
@@ -1506,8 +1559,8 @@ function adminPanelsHtml() {
   </div>`;
 
   const invoiceSetup = `<div>
-    <label>ffInvoicePrefix: <input type="text" id="ffInvoicePrefix"></label>
-    <label>ffInvoiceNext: <input type="number" id="ffInvoiceNext"></label>
+    <label>發票字軌: <input type="text" id="ffInvoicePrefix"></label>
+    <label>發票下一號: <input type="number" id="ffInvoiceNext"></label>
     <button class="btn btn-small" id="ffInvoiceSaveBtn">儲存</button>
   </div>`;
 
