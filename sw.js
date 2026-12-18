@@ -5,10 +5,10 @@
          其他（API/跨域/非 GET）network-only，不攔截，Supabase/LINE 等請求不受影響。
    ⚠️ 每次推新版四頁或 next-*.js 後，PM 須把 CACHE_NAME 版本 +1，否則 cache-first 的舊 JS 不會更新。 */
 'use strict';
-var CACHE_NAME = 'tw-book-pos-v2';
+var CACHE_NAME = 'tw-book-pos-v3';
 var PRECACHE_URLS = [
   './', 'index.html', 'admin.html', 'shop.html', 'mobile.html',
-  'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+  'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'covers.js',
   'next-ai.js', 'next-autosync.js', 'next-backend.js', 'next-einvoice.js',
   'next-golive.js', 'next-import.js', 'next-import-wizard.js', 'next-line.js',
   'next-mobile.js', 'next-multistore.js', 'next-pwa.js', 'next-realtime.js',
@@ -101,7 +101,7 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
   for (const page of ['index.html', 'admin.html', 'shop.html', 'mobile.html']) {
     assert.ok(sw.PRECACHE_URLS.includes(page), 'precache 缺 ' + page);
   }
-  for (const js of ['next-golive.js', 'next-pwa.js']) {
+  for (const js of ['next-golive.js', 'next-pwa.js', 'covers.js']) {
     assert.ok(sw.PRECACHE_URLS.includes(js), 'precache 缺 ' + js);
   }
   /* precache 清單每個檔案須真的存在（./ 除外），防打錯字名導致離線缺檔 */
