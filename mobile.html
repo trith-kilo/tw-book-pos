@@ -674,4 +674,2558 @@ renderSt();renderPos();})();
   return exports;
 });
 </script>
+<!-- inline next-autosync.js -->
+<script>
+/**
+ * next-autosync.js — 知識達文化圖書銷售系統 自動同步模組
+ *
+ * 模組用途：監聽 localStorage 可同步 key 的變更，透過 Supabase REST 或 supabase-sync.js client
+ * 自動上傳/下載資料，含衝突偵測、離線佇列、debounce 排程、UI 面板。
+ *
+ * 作者：QQK NVIDIA Qwen4（qwen/qwen4-35b-a3b，free）撰寫核心與 UI；PM 修復佇列清除/retry 繞衝突/
+ *   手動上傳 force/patch 未比舊值等問題並補 Node 自測（原稿自測段遭輸出上限截斷）
+ *
+ * 整合方式：script 標籤放在 supabase-sync.js 之後
+ *   <script src="supabase-sync.js"><\/script>
+ *   <script src="next-autosync.js"><\/script>
+ *
+ * 安全說明：
+ *   - 只使用 Supabase publishable key（anon key），不使用任何 secret key
+ *   - session key（twBookPosSupabaseSessionV1）與 config key（twBookPosBackendConfigV1）
+ *     不在可同步範圍內，不會上傳至雲端
+ *   - 本模組自身狀態 key 不以 twBookPos 開頭，避免被同步到其他裝置覆蓋
+ */
+
+;(function (root, factory) {
+  'use strict';
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = factory();
+  } else {
+    var api = factory();
+    root.TwBookPosAutoSync = api;
+    if (typeof document !== 'undefined' && typeof localStorage !== 'undefined') {
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { api.mount(); });
+      } else {
+        api.mount();
+      }
+    }
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function () {
+  'use strict';
+
+  /* ===== 常數 ===== */
+  var SETTINGS_KEY = 'knowderAutoSyncSettingsV1';
+  var META_KEY = 'knowderAutoSyncMetaV1';
+  var QUEUE_KEY = 'knowderAutoSyncQueueV1';
+  var SESSION_KEY = 'twBookPosSupabaseSessionV1';
+  var CONFIG_KEY = 'twBookPosBackendConfigV1';
+
+  var EXCLUDE_KEYS = [
+    'twBookPosSupabaseSessionV1',
+    'twBookPosBackendConfigV1',
+    'twBookPosBackendQueueV1'
+  ];
+
+  var DEFAULT_CONFIG = {
+    url: 'https://zkwrlapmsjbdsfyslvab.supabase.co',
+    anonKey: 'sb_publishable_6Uu7XIlxfzE_euftKu8CAw_nRAAbSae'
+  };
+
+  var DEFAULT_SETTINGS = {
+    enabled: true,
+    pullOnLoad: true,
+    debounceMs: 3000,
+    patchSetItem: true
+  };
+
+  /* ===== 工具函式 ===== */
+
+  /** 字串 hash（djb2 演算法），回傳字串 */
+  function hashValue(str) {
+    if (typeof str !== 'string') str = String(str == null ? '' : str);
+    var hash = 5381;
+    for (var i = 0; i < str.length; i++) {
+      hash = ((hash << 5) + hash + str.charCodeAt(i)) | 0;
+    }
+    return String(hash >>> 0);
+  }
+
+  /** 判斷 key 是否可同步 */
+  function isSyncableKey(key) {
+    if (typeof key !== 'string') return false;
+    if (key.indexOf('twBookPos') !== 0) return false;
+    for (var i = 0; i < EXCLUDE_KEYS.length; i++) {
+      if (key === EXCLUDE_KEYS[i]) return false;
+    }
+    return true;
+  }
+
+  /** 從 rows 取最大 updated_at */
+  function cloudMaxUpdatedAt(rows) {
+    if (!rows || !rows.length) return null;
+    var max = null;
+    for (var i = 0; i < rows.length; i++) {
+      var ua = rows[i] && rows[i].updated_at;
+      if (ua && (max === null || ua > max)) max = ua;
+    }
+    return max;
+  }
+
+  /**
+   * 衝突偵測純函數
+   * @param {Object} p {cloudMax, lastSyncedAt, dirtyKeys, localHasData, cloudDiffers}
+   * @returns {{conflict:boolean, cloudNewer:boolean, reason:string}}
+   */
+  function detectConflict(p) {
+    var cloudMax = p.cloudMax || null;
+    var lastSyncedAt = p.lastSyncedAt || null;
+    var dirtyKeys = p.dirtyKeys || [];
+    var localHasData = !!p.localHasData;
+    var cloudDiffers = !!p.cloudDiffers;
+
+    var cloudNewer = false;
+    if (cloudMax) {
+      if (!lastSyncedAt) {
+        cloudNewer = true;
+      } else {
+        cloudNewer = cloudMax > lastSyncedAt;
+      }
+    }
+
+    // 首次同步保護：無 baseline、本機有資料、雲端值不同 -> 衝突
+    if (!lastSyncedAt && localHasData && cloudDiffers) {
+      return { conflict: true, cloudNewer: cloudNewer, reason: '首次同步保護：本機已有資料且與雲端不同' };
+    }
+
+    // 有 baseline 且雲端較新 + 本機 dirty -> 衝突
+    if (cloudNewer && dirtyKeys.length > 0) {
+      return { conflict: true, cloudNewer: true, reason: '雲端較新且本機有未上傳變更' };
+    }
+
+    return { conflict: false, cloudNewer: cloudNewer, reason: '' };
+  }
+
+  /** 退避毫秒 */
+  function backoffMs(attempts) {
+    if (attempts < 1) attempts = 1;
+    var ms = 5000 * Math.pow(2, attempts - 1);
+    return Math.min(ms, 300000);
+  }
+
+  /** 安全讀 JSON */
+  function safeJsonParse(str) {
+    if (!str) return null;
+    try { return JSON.parse(str); } catch (e) { return null; }
+  }
+
+  /** 安全寫 JSON */
+  function safeJsonStringify(obj) {
+    try { return JSON.stringify(obj); } catch (e) { return '{}'; }
+  }
+
+  /** 驗證 anonKey 格式：sb_publishable_ 開頭 或 三段 JWT */
+  function isValidAnonKey(key) {
+    if (typeof key !== 'string' || !key) return false;
+    if (key.indexOf('sb_publishable_') === 0) return true;
+    // JWT: xxx.yyy.zzz
+    var parts = key.split('.');
+    return parts.length === 3;
+  }
+
+  /* ===== createAutoSync ===== */
+
+  function createAutoSync(options) {
+    options = options || {};
+    var storage = options.storage;
+    if (!storage) throw new Error('createAutoSync: storage 為必填');
+
+    var fetchImpl = options.fetchImpl || (typeof fetch === 'function' ? fetch : null);
+    var supabaseApi = options.supabaseApi || null;
+    var nowFn = options.now || function () { return Date.now(); };
+    var setTimeoutImpl = options.setTimeoutImpl || setTimeout;
+    var clearTimeoutImpl = options.clearTimeoutImpl || clearTimeout;
+    var deviceId = options.deviceId || 'unknown';
+    var onStatus = options.onStatus || null;
+    var debounceOverride = options.debounceMs;
+
+    /* --- 內部狀態 --- */
+    var _applying = false;
+    var _state = 'idle';
+    var _message = '';
+    var _conflict = null;
+    var _lastPushAt = null;
+    var _lastPullAt = null;
+    var _debounceTimer = null;
+    var _retryTimers = [];
+    var _destroyed = false;
+
+    /* --- 讀寫 helpers --- */
+    function readSettings() {
+      var raw = storage.getItem(SETTINGS_KEY);
+      var s = safeJsonParse(raw);
+      if (!s) return Object.assign({}, DEFAULT_SETTINGS);
+      // 合併預設
+      var result = Object.assign({}, DEFAULT_SETTINGS);
+      if (typeof s.enabled === 'boolean') result.enabled = s.enabled;
+      if (typeof s.pullOnLoad === 'boolean') result.pullOnLoad = s.pullOnLoad;
+      if (typeof s.debounceMs === 'number') result.debounceMs = s.debounceMs;
+      if (typeof s.patchSetItem === 'boolean') result.patchSetItem = s.patchSetItem;
+      return result;
+    }
+
+    function writeSettings(s) {
+      storage.setItem(SETTINGS_KEY, safeJsonStringify(s));
+    }
+
+    function readMeta() {
+      var raw = storage.getItem(META_KEY);
+      var m = safeJsonParse(raw);
+      return m || {};
+    }
+
+    function writeMeta(m) {
+      storage.setItem(META_KEY, safeJsonStringify(m));
+    }
+
+    function readQueue() {
+      var raw = storage.getItem(QUEUE_KEY);
+      var q = safeJsonParse(raw);
+      return Array.isArray(q) ? q : [];
+    }
+
+    function writeQueue(q) {
+      storage.setItem(QUEUE_KEY, safeJsonStringify(q));
+    }
+
+    function readSession() {
+      var raw = storage.getItem(SESSION_KEY);
+      return safeJsonParse(raw);
+    }
+
+    function readConfig() {
+      // 優先 supabaseApi.getConfig
+      if (supabaseApi && typeof supabaseApi.getConfig === 'function') {
+        try {
+          var c = supabaseApi.getConfig(storage);
+          if (c && c.url && c.anonKey) return c;
+        } catch (e) { /* 忽略 */ }
+      }
+      var raw = storage.getItem(CONFIG_KEY);
+      var c = safeJsonParse(raw);
+      if (c && c.url && c.anonKey) return c;
+      return Object.assign({}, DEFAULT_CONFIG);
+    }
+
+    /* --- 公開方法 --- */
+
+    function getSettings() {
+      return readSettings();
+    }
+
+    function setSettings(patch) {
+      var s = readSettings();
+      if (patch && typeof patch === 'object') {
+        var keys = Object.keys(patch);
+        for (var i = 0; i < keys.length; i++) {
+          s[keys[i]] = patch[keys[i]];
+        }
+      }
+      writeSettings(s);
+      _notifyStatus();
+      return s;
+    }
+
+    function isLoggedIn() {
+      var session = readSession();
+      if (!session) return false;
+      var nowSec = Math.floor(nowFn() / 1000);
+      // 有 refresh_token 也算登入（supabase client 會 refresh）
+      if (session.refresh_token) {
+        // 但如果 access_token 過期且無 supabaseApi，自行 fetch 路徑需要有效 token
+        if (session.expires_at && session.expires_at <= nowSec && !supabaseApi) {
+          return false;
+        }
+        return true;
+      }
+      if (session.expires_at && session.expires_at > nowSec) return true;
+      return false;
+    }
+
+    function getConfig() {
+      var c = readConfig();
+      if (!isValidAnonKey(c.anonKey)) return null;
+      return c;
+    }
+
+    function collectLocal() {
+      var result = {};
+      var len = storage.length || 0;
+      for (var i = 0; i < len; i++) {
+        var key = storage.key(i);
+        if (isSyncableKey(key)) {
+          var val = storage.getItem(key);
+          if (val !== null) {
+            result[key] = val;
+          }
+        }
+      }
+      return result;
+    }
+
+    function dirtyKeys() {
+      var meta = readMeta();
+      var hashes = meta.hashes || {};
+      var local = collectLocal();
+      var dirty = [];
+
+      // 檢查本機所有可同步 key
+      var localKeys = Object.keys(local);
+      for (var i = 0; i < localKeys.length; i++) {
+        var k = localKeys[i];
+        var currentHash = hashValue(local[k]);
+        if (!hashes[k] || hashes[k] !== currentHash) {
+          dirty.push(k);
+        }
+      }
+
+      // 檢查 meta.hashes 中有但本機已刪除的 key
+      var hashKeys = Object.keys(hashes);
+      for (var j = 0; j < hashKeys.length; j++) {
+        var hk = hashKeys[j];
+        if (!(hk in local)) {
+          dirty.push(hk);
+        }
+      }
+
+      return dirty;
+    }
+
+    function getStatus() {
+      var settings = readSettings();
+      var meta = readMeta();
+      var queue = readQueue();
+      var dk = dirtyKeys();
+      return {
+        enabled: settings.enabled,
+        loggedIn: isLoggedIn(),
+        email: (function () {
+          var s = readSession();
+          return s && s.user ? s.user.email : null;
+        })(),
+        state: _state,
+        message: _message,
+        lastPushAt: _lastPushAt || meta.lastPushAt || null,
+        lastPullAt: _lastPullAt || meta.lastPullAt || null,
+        lastSyncedAt: meta.lastSyncedAt || null,
+        queueLength: queue.length,
+        dirtyKeys: dk,
+        conflict: _conflict
+      };
+    }
+
+    function _setState(state, message) {
+      _state = state;
+      _message = message || '';
+      _notifyStatus();
+    }
+
+    function _notifyStatus() {
+      if (onStatus) {
+        try { onStatus(getStatus()); } catch (e) { /* 忽略 */ }
+      }
+    }
+
+    /* --- 取得雲端 rows --- */
+    async function _fetchCloudRows() {
+      var config = getConfig();
+      if (!config) return { ok: false, reason: 'config_invalid', rows: [] };
+
+      // 優先 supabaseApi
+      if (supabaseApi && typeof supabaseApi.createClient === 'function') {
+        try {
+          var client = supabaseApi.createClient({
+            storage: storage,
+            fetchImpl: fetchImpl,
+            deviceId: deviceId
+          });
+          var result = await client.pullSnapshot(false);
+          if (result && result.ok) {
+            return { ok: true, rows: result.rows || [] };
+          }
+          return { ok: false, reason: result && result.message || 'pullSnapshot 失敗', rows: [] };
+        } catch (e) {
+          return { ok: false, reason: e.message || 'pullSnapshot 例外', rows: [] };
+        }
+      }
+
+      // 自行 fetch
+      var session = readSession();
+      if (!session || !session.access_token) {
+        return { ok: false, reason: 'no_session', rows: [] };
+      }
+
+      var url = config.url + '/rest/v1/tw_book_pos_sync?select=id,payload,updated_at,device_id,version';
+      var resp;
+      try { /* PM 修：離線時 GET 例外不可往外丟，否則佇列邏輯走不到 */
+        resp = await fetchImpl(url, {
+          method: 'GET',
+          headers: {
+            'apikey': config.anonKey,
+            'Authorization': 'Bearer ' + session.access_token
+          }
+        });
+      } catch (e) {
+        return { ok: false, reason: '連線失敗：' + (e.message || e), rows: [] };
+      }
+
+      if (!resp.ok) {
+        return { ok: false, reason: 'HTTP ' + resp.status, rows: [] };
+      }
+
+      var rows = await resp.json();
+      return { ok: true, rows: Array.isArray(rows) ? rows : [] };
+    }
+
+    /* --- 上傳 --- */
+    async function _doPush(localData) {
+      var config = getConfig();
+      if (!config) return { ok: false, reason: 'config_invalid' };
+
+      var nowISO = new Date(nowFn()).toISOString();
+
+      // 優先 supabaseApi
+      if (supabaseApi && typeof supabaseApi.createClient === 'function') {
+        try {
+          var client = supabaseApi.createClient({
+            storage: storage,
+            fetchImpl: fetchImpl,
+            deviceId: deviceId
+          });
+          var result = await client.pushSnapshot();
+          if (result && result.ok) {
+            return { ok: true, pushed: Array.isArray(result.pushed) ? result.pushed.length : (result.pushed || 0), nowISO: nowISO }; /* PM 修：supabase-sync pushed 為 key 陣列 */
+          }
+          // 失敗分析
+          var reason = result && result.reason;
+          var message = (result && result.message) || '';
+          if (reason) {
+            // reason 存在 -> 不入佇列
+            return { ok: false, noQueue: true, reason: reason, message: message };
+          }
+          if (message.indexOf('HTTP 5') !== -1 || message.indexOf('HTTP 429') !== -1 || message.indexOf('連線失敗') !== -1) {
+            return { ok: false, queueable: true, message: message };
+          }
+          return { ok: false, noQueue: true, reason: 'unknown', message: message };
+        } catch (e) {
+          return { ok: false, queueable: true, message: e.message || '連線失敗' };
+        }
+      }
+
+      // 自行 fetch POST
+      var session = readSession();
+      if (!session || !session.access_token) {
+        return { ok: false, noQueue: true, reason: 'no_session' };
+      }
+
+      var rows = [];
+      var keys = Object.keys(localData);
+      for (var i = 0; i < keys.length; i++) {
+        rows.push({
+          id: keys[i],
+          payload: { value: localData[keys[i]] },
+          updated_at: nowISO,
+          device_id: deviceId,
+          version: 1
+        });
+      }
+
+      if (rows.length === 0) {
+        return { ok: true, pushed: 0, nowISO: nowISO };
+      }
+
+      var url = config.url + '/rest/v1/tw_book_pos_sync?on_conflict=id';
+      var resp = await fetchImpl(url, {
+        method: 'POST',
+        headers: {
+          'apikey': config.anonKey,
+          'Authorization': 'Bearer ' + session.access_token,
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify(rows)
+      });
+
+      if (resp.status === 401 || resp.status === 403) {
+        return { ok: false, noQueue: true, reason: 'auth_failed', message: 'HTTP ' + resp.status };
+      }
+      if (resp.status >= 500 || resp.status === 429) {
+        return { ok: false, queueable: true, message: 'HTTP ' + resp.status };
+      }
+      if (!resp.ok) {
+        return { ok: false, noQueue: true, reason: 'http_error', message: 'HTTP ' + resp.status };
+      }
+
+      return { ok: true, pushed: rows.length, nowISO: nowISO };
+    }
+
+    /* --- pullOnLoad --- */
+    async function pullOnLoad() {
+      var settings = readSettings();
+      if (!settings.enabled) {
+        return { ok: false, skipped: true, reason: 'disabled' };
+      }
+      if (!isLoggedIn()) {
+        return { ok: false, skipped: true, reason: 'not_logged_in' };
+      }
+
+      _setState('syncing', '下載中...');
+
+      var fetchResult = await _fetchCloudRows();
+      if (!fetchResult.ok) {
+        _setState('error', '下載失敗：' + (fetchResult.reason || ''));
+        return { ok: false, message: fetchResult.reason || '下載失敗' };
+      }
+
+      var rows = (fetchResult.rows || []).filter(function (r) { return r && isSyncableKey(r.id) && r.payload && typeof r.payload.value === 'string'; }); /* PM 修：非可同步列不計入雲端版本 */
+      var cloudMax = cloudMaxUpdatedAt(rows);
+      var meta = readMeta();
+      var lastSyncedAt = meta.lastSyncedAt || null;
+      var dk = dirtyKeys();
+      var local = collectLocal();
+      var localHasData = Object.keys(local).length > 0;
+
+      // 判斷雲端值是否與本機不同
+      var cloudDiffers = false;
+      if (rows.length > 0) {
+        for (var i = 0; i < rows.length; i++) {
+          var row = rows[i];
+          if (row.id && row.payload && typeof row.payload.value === 'string') {
+            if (local[row.id] !== row.payload.value) {
+              cloudDiffers = true;
+              break;
+            }
+          }
+        }
+      }
+
+      var conflictResult = detectConflict({
+        cloudMax: cloudMax,
+        lastSyncedAt: lastSyncedAt,
+        dirtyKeys: dk,
+        localHasData: localHasData,
+        cloudDiffers: cloudDiffers
+      });
+
+      if (conflictResult.conflict) {
+        _conflict = {
+          cloudUpdatedAt: cloudMax,
+          dirtyKeys: dk
+        };
+        _setState('conflict', '偵測到衝突：' + conflictResult.reason);
+        return {
+          ok: false,
+          conflict: true,
+          cloudUpdatedAt: cloudMax,
+          dirtyKeys: dk,
+          message: '偵測到衝突，請手動處理'
+        };
+      }
+
+      // 無衝突且雲端較新 -> 套用
+      if (conflictResult.cloudNewer && rows.length > 0) {
+        _applying = true;
+        var applied = [];
+        try {
+          for (var j = 0; j < rows.length; j++) {
+            var r = rows[j];
+            if (r.id && isSyncableKey(r.id) && r.payload && typeof r.payload.value === 'string') {
+              storage.setItem(r.id, r.payload.value);
+              applied.push(r.id);
+            }
+          }
+        } finally {
+          _applying = false;
+        }
+
+        // 更新 meta
+        var newHashes = {};
+        var updatedLocal = collectLocal();
+        var ulKeys = Object.keys(updatedLocal);
+        for (var k = 0; k < ulKeys.length; k++) {
+          newHashes[ulKeys[k]] = hashValue(updatedLocal[ulKeys[k]]);
+        }
+        var nowISO = new Date(nowFn()).toISOString();
+        writeMeta(Object.assign({}, readMeta(), {
+          lastSyncedAt: cloudMax || nowISO,
+          lastPullAt: nowISO,
+          hashes: newHashes
+        }));
+        _lastPullAt = nowISO;
+        _setState('idle', '下載完成，請重新整理頁面');
+        return { ok: true, applied: applied, message: '下載完成，請重新整理頁面' };
+      }
+
+      // 雲端不比 baseline 新
+      _setState('idle', '已是最新');
+      return { ok: true, applied: [], message: '已是最新' };
+    }
+
+    /* --- pushNow --- */
+    async function pushNow(opts) {
+      opts = opts || {};
+      var force = !!opts.force;
+      var reason = opts.reason || 'manual';
+
+      var settings = readSettings();
+      if (!settings.enabled) {
+        return { ok: false, skipped: true, reason: 'disabled' };
+      }
+      if (!isLoggedIn()) {
+        return { ok: false, skipped: true, reason: 'not_logged_in' };
+      }
+
+      /* PM 修：本機無未同步變更時不上傳（結帳 hook/佇列重試重複觸發不浪費請求） */
+      if (!force && readMeta().hashes && dirtyKeys().length === 0) {
+        writeQueue([]);
+        _setState('idle', '本機無變更，免上傳');
+        return { ok: true, skipped: true, reason: 'clean', pushed: 0 };
+      }
+      _setState('syncing', '上傳中...');
+
+      // 衝突偵測
+      if (!force) {
+        var fetchResult = await _fetchCloudRows();
+        if (fetchResult.ok) {
+          var rows = fetchResult.rows;
+          var cloudMax = cloudMaxUpdatedAt(rows);
+          var meta = readMeta();
+          var lastSyncedAt = meta.lastSyncedAt || null;
+          var dk = dirtyKeys();
+          var local = collectLocal();
+          var localHasData = Object.keys(local).length > 0;
+
+          var cloudDiffers = false;
+          if (rows.length > 0) {
+            for (var i = 0; i < rows.length; i++) {
+              var row = rows[i];
+              if (row.id && row.payload && typeof row.payload.value === 'string') {
+                if (local[row.id] !== row.payload.value) {
+                  cloudDiffers = true;
+                  break;
+                }
+              }
+            }
+          }
+
+          var conflictResult = detectConflict({
+            cloudMax: cloudMax,
+            lastSyncedAt: lastSyncedAt,
+            dirtyKeys: dk,
+            localHasData: localHasData,
+            cloudDiffers: cloudDiffers
+          });
+
+          if (conflictResult.conflict) {
+            _conflict = {
+              cloudUpdatedAt: cloudMax,
+              dirtyKeys: dk
+            };
+            _setState('conflict', '雲端較新，不覆蓋。請手動處理衝突。');
+            return {
+              ok: false,
+              conflict: true,
+              cloudUpdatedAt: cloudMax,
+              dirtyKeys: dk,
+              message: '雲端較新，不覆蓋。請使用 resolveConflict 處理。'
+            };
+          }
+        }
+      }
+
+      // 執行上傳
+      var localData = collectLocal();
+      var pushResult;
+      try {
+        pushResult = await _doPush(localData);
+      } catch (e) {
+        pushResult = { ok: false, queueable: true, message: e.message || '連線失敗' };
+      }
+
+      if (pushResult.ok) {
+        // 成功
+        var nowISO = pushResult.nowISO || new Date(nowFn()).toISOString();
+        var newHashes = {};
+        var lk = Object.keys(localData);
+        for (var m = 0; m < lk.length; m++) {
+          newHashes[lk[m]] = hashValue(localData[lk[m]]);
+        }
+        writeMeta(Object.assign({}, readMeta(), {
+          lastSyncedAt: nowISO,
+          lastPushAt: nowISO,
+          hashes: newHashes
+        }));
+        _lastPushAt = nowISO;
+
+        writeQueue([]); /* PM 修：全量快照上傳成功即清佇列（原稿以 reason 比對 key 永遠清不掉） */
+
+        _setState('idle', '上傳成功');
+        return { ok: true, pushed: pushResult.pushed || 0 };
+      }
+
+      // 失敗分析
+      if (pushResult.noQueue) {
+        if (pushResult.reason === 'auth_failed' || pushResult.reason === 'not_logged_in' || pushResult.reason === 'session_expired') {
+          _setState('not-logged-in', '登入已失效，請重新登入');
+          return { ok: false, noQueue: true, reason: pushResult.reason, message: pushResult.message || '' };
+        }
+        _setState('error', '上傳失敗：' + (pushResult.message || pushResult.reason || ''));
+        return { ok: false, noQueue: true, reason: pushResult.reason, message: pushResult.message || '' };
+      }
+
+      if (pushResult.queueable) {
+        // 寫入離線佇列
+        var q = readQueue();
+        var existing = null;
+        for (var p = 0; p < q.length; p++) {
+          if (q[p].reason === reason) {
+            existing = q[p];
+            break;
+          }
+        }
+        if (existing) {
+          existing.attempts = (existing.attempts || 0) + 1;
+          existing.nextRetryAt = nowFn() + backoffMs(existing.attempts);
+        } else {
+          q.push({
+            id: 'q_' + nowFn() + '_' + Math.random().toString(36).slice(2, 8),
+            enqueuedAt: new Date(nowFn()).toISOString(),
+            attempts: 1,
+            nextRetryAt: nowFn() + backoffMs(1),
+            reason: reason
+          });
+        }
+        writeQueue(q);
+
+        // 排程重試
+        var lastItem = q[q.length - 1];
+        var delay = backoffMs(lastItem.attempts);
+        var timer = setTimeoutImpl(function () {
+          if (!_destroyed) {
+            pushNow({ reason: reason }) /* PM 修：重試不可繞過衝突保護 */;
+          }
+        }, delay);
+        _retryTimers.push(timer);
+
+        _setState('offline-queued', '離線，已排入佇列等待重試');
+        return { ok: false, queued: true, message: '離線，已排入佇列' };
+      }
+
+      _setState('error', '上傳失敗：' + (pushResult.message || ''));
+      return { ok: false, message: pushResult.message || '' };
+    }
+
+    /* --- resolveConflict --- */
+    async function resolveConflict(action) {
+      if (action === 'force-push') {
+        _conflict = null;
+        return await pushNow({ force: true, reason: 'conflict-force-push' });
+      }
+
+      if (action === 'pull-overwrite') {
+        _conflict = null;
+        var fetchResult = await _fetchCloudRows();
+        if (!fetchResult.ok) {
+          _setState('error', '下載失敗：' + (fetchResult.reason || ''));
+          return { ok: false, message: fetchResult.reason || '下載失敗' };
+        }
+
+        var rows = fetchResult.rows;
+        _applying = true;
+        var applied = [];
+        try {
+          for (var i = 0; i < rows.length; i++) {
+            var r = rows[i];
+            if (r.id && isSyncableKey(r.id) && r.payload && typeof r.payload.value === 'string') {
+              storage.setItem(r.id, r.payload.value);
+              applied.push(r.id);
+            }
+          }
+        } finally {
+          _applying = false;
+        }
+
+        var cloudMax = cloudMaxUpdatedAt(rows);
+        var newHashes = {};
+        var updatedLocal = collectLocal();
+        var ulKeys = Object.keys(updatedLocal);
+        for (var k = 0; k < ulKeys.length; k++) {
+          newHashes[ulKeys[k]] = hashValue(updatedLocal[ulKeys[k]]);
+        }
+        var nowISO = new Date(nowFn()).toISOString();
+        writeMeta(Object.assign({}, readMeta(), {
+          lastSyncedAt: cloudMax || nowISO,
+          lastPullAt: nowISO,
+          hashes: newHashes
+        }));
+        _lastPullAt = nowISO;
+        _setState('idle', '已以雲端覆蓋本機，請重新整理頁面');
+        return { ok: true, applied: applied, message: '已以雲端覆蓋本機，請重新整理頁面' };
+      }
+
+      if (action === 'dismiss') {
+        _conflict = null;
+        _setState('idle', '衝突已稍後處理');
+        return { ok: true, message: '衝突已稍後處理' };
+      }
+
+      return { ok: false, message: '未知的 action: ' + action };
+    }
+
+    /* --- schedulePush --- */
+    function schedulePush(reason) {
+      var settings = readSettings();
+      if (!settings.enabled) return false;
+      if (!isLoggedIn()) return false;
+
+      // 清除既有 timer
+      if (_debounceTimer !== null) {
+        clearTimeoutImpl(_debounceTimer);
+        _debounceTimer = null;
+      }
+
+      var delay = debounceOverride || settings.debounceMs || 3000;
+      _debounceTimer = setTimeoutImpl(function () {
+        _debounceTimer = null;
+        if (!_destroyed) {
+          pushNow({ reason: reason || 'debounced' });
+        }
+      }, delay);
+
+      return true;
+    }
+
+    /* --- notifyChanged --- */
+    function notifyChanged(reason) {
+      return schedulePush(reason || 'notify');
+    }
+
+    /* --- handleStorageEvent --- */
+    function handleStorageEvent(event) {
+      if (_applying) return false;
+      if (!event || !event.key) return false;
+      if (!isSyncableKey(event.key)) return false;
+      if (event.newValue === event.oldValue) return false;
+      return schedulePush('storage');
+    }
+
+    /* --- handleDataChangedEvent --- */
+    function handleDataChangedEvent(event) {
+      return schedulePush('data-changed');
+    }
+
+    /* --- handleCheckoutClick --- */
+    function handleCheckoutClick(event) {
+      if (!event || !event.target) return false;
+      var target = event.target;
+
+      var isCheckout = false;
+      if (target.id === 'checkoutBtn' || target.id === 'posCheckout') {
+        isCheckout = true;
+      }
+
+      if (!isCheckout && typeof target.closest === 'function') {
+        if (target.closest('#checkoutBtn,#posCheckout,[data-checkout]')) {
+          isCheckout = true;
+        }
+      }
+
+      if (isCheckout) {
+        setTimeoutImpl(function () {
+          if (!_destroyed) {
+            schedulePush('checkout');
+          }
+        }, 1500);
+        return true;
+      }
+
+      return false;
+    }
+
+    /* --- processQueue --- */
+    async function processQueue() {
+      var settings = readSettings();
+      if (!settings.enabled) return { ok: false, skipped: true, reason: 'disabled' };
+      if (!isLoggedIn()) return { ok: false, skipped: true, reason: 'not_logged_in' };
+
+      var queue = readQueue();
+      if (queue.length === 0) return { ok: true, message: '佇列為空' };
+
+      return await pushNow({ reason: 'queue-retry' }); /* PM 修：佇列重試不可繞過衝突保護 */
+    }
+
+    /* --- start --- */
+    async function start() {
+      var settings = readSettings();
+      if (!settings.enabled) {
+        _setState('disabled', '自動同步已停用');
+        return;
+      }
+
+      if (!isLoggedIn()) {
+        _setState('not-logged-in', '未登入（自動同步待命）');
+        return;
+      }
+
+      // pullOnLoad
+      if (settings.pullOnLoad) {
+        var pullResult = await pullOnLoad();
+        if (pullResult && pullResult.conflict) {
+          return; // 衝突時不繼續
+        }
+      }
+
+      // 若有 dirty 且無衝突 -> schedulePush
+      var dk = dirtyKeys();
+      if (dk.length > 0 && _state !== 'conflict') {
+        schedulePush('startup-dirty');
+      }
+
+      // processQueue
+      await processQueue();
+    }
+
+    /* --- destroy --- */
+    function destroy() {
+      _destroyed = true;
+      if (_debounceTimer !== null) {
+        clearTimeoutImpl(_debounceTimer);
+        _debounceTimer = null;
+      }
+      for (var i = 0; i < _retryTimers.length; i++) {
+        clearTimeoutImpl(_retryTimers[i]);
+      }
+      _retryTimers = [];
+    }
+
+    /* --- 內部旗標取得 --- */
+    function isApplying() {
+      return _applying;
+    }
+
+    return {
+      getSettings: getSettings,
+      setSettings: setSettings,
+      getStatus: getStatus,
+      isLoggedIn: isLoggedIn,
+      getConfig: getConfig,
+      collectLocal: collectLocal,
+      dirtyKeys: dirtyKeys,
+      pullOnLoad: pullOnLoad,
+      pushNow: pushNow,
+      resolveConflict: resolveConflict,
+      schedulePush: schedulePush,
+      notifyChanged: notifyChanged,
+      handleStorageEvent: handleStorageEvent,
+      handleDataChangedEvent: handleDataChangedEvent,
+      handleCheckoutClick: handleCheckoutClick,
+      processQueue: processQueue,
+      start: start,
+      destroy: destroy,
+      isApplying: isApplying
+    };
+  }
+
+  /* ===== mount() ===== */
+  var _mounted = false;
+  var _mountInstance = null;
+
+  function mount() {
+    if (_mounted) return _mountInstance;
+    if (typeof document === 'undefined' || typeof localStorage === 'undefined') return null;
+
+    // 避免重複注入
+    if (document.getElementById('autoSyncPanel')) {
+      _mounted = true;
+      return _mountInstance;
+    }
+
+    var supabaseApi = (typeof window !== 'undefined' && window.TwBookPosSupabase) || null;
+    var deviceId = 'unknown';
+    if (typeof location !== 'undefined' && location.pathname) {
+      var parts = location.pathname.split('/');
+      deviceId = parts[parts.length - 1] || 'unknown';
+    }
+
+    var autoSync = createAutoSync({
+      storage: localStorage,
+      supabaseApi: supabaseApi,
+      deviceId: deviceId,
+      onStatus: function () { updateUI(); } /* PM 修：狀態變化即更新 UI，取代原稿 2 秒輪詢 */
+    });
+
+    _mountInstance = autoSync;
+
+    /* --- UI 面板 --- */
+    var panel = document.createElement('div');
+    panel.id = 'autoSyncPanel';
+    panel.style.cssText = 'position:fixed;bottom:0;left:0;z-index:9998;font-family:sans-serif;font-size:13px;background:#fff;border:1px solid #ccc;border-radius:0 8px 0 0;box-shadow:2px -2px 6px rgba(0,0,0,0.1);max-width:320px;';
+
+    var header = document.createElement('div');
+    header.id = 'autoSyncHeader';
+    header.style.cssText = 'padding:6px 12px;cursor:pointer;user-select:none;font-weight:bold;background:#f0f0f0;border-radius:0 8px 0 0;';
+    header.textContent = '🔄 自動同步';
+
+    var body = document.createElement('div');
+    body.id = 'autoSyncBody';
+    body.style.cssText = 'padding:10px 12px;display:none;';
+
+    // 啟用開關
+    var enableLabel = document.createElement('label');
+    enableLabel.style.cssText = 'display:block;margin-bottom:6px;cursor:pointer;';
+    var enableCb = document.createElement('input');
+    enableCb.type = 'checkbox';
+    enableCb.id = 'autoSyncEnableCb';
+    enableCb.style.cssText = 'margin-right:4px;';
+    var enableText = document.createTextNode(' 啟用自動同步');
+    enableLabel.appendChild(enableCb);
+    enableLabel.appendChild(enableText);
+
+    // 狀態文字
+    var statusDiv = document.createElement('div');
+    statusDiv.id = 'autoSyncStatus';
+    statusDiv.style.cssText = 'margin:6px 0;color:#333;';
+
+    // 最後同步時間
+    var lastSyncDiv = document.createElement('div');
+    lastSyncDiv.id = 'autoSyncLastSync';
+    lastSyncDiv.style.cssText = 'margin:4px 0;color:#666;font-size:12px;';
+
+    // 佇列筆數
+    var queueDiv = document.createElement('div');
+    queueDiv.id = 'autoSyncQueue';
+    queueDiv.style.cssText = 'margin:4px 0;color:#666;font-size:12px;';
+
+    // 按鈕區
+    var btnDiv = document.createElement('div');
+    btnDiv.style.cssText = 'margin:8px 0;';
+
+    var pushBtn = document.createElement('button');
+    pushBtn.id = 'autoSyncPushBtn';
+    pushBtn.textContent = '立即上傳';
+    pushBtn.style.cssText = 'margin-right:6px;padding:4px 10px;cursor:pointer;';
+
+    var pullBtn = document.createElement('button');
+    pullBtn.id = 'autoSyncPullBtn';
+    pullBtn.textContent = '立即下載';
+    pullBtn.style.cssText = 'padding:4px 10px;cursor:pointer;';
+
+    btnDiv.appendChild(pushBtn);
+    btnDiv.appendChild(pullBtn);
+
+    // 衝突區
+    var conflictDiv = document.createElement('div');
+    conflictDiv.id = 'autoSyncConflict';
+    conflictDiv.style.cssText = 'margin:8px 0;padding:8px;background:#fff3cd;border:1px solid #ffc107;border-radius:4px;display:none;';
+
+    var conflictMsg = document.createElement('div');
+    conflictMsg.id = 'autoSyncConflictMsg';
+    conflictMsg.style.cssText = 'margin-bottom:6px;font-size:12px;';
+
+    var conflictBtns = document.createElement('div');
+    var forcePushBtn = document.createElement('button');
+    forcePushBtn.id = 'autoSyncForcePushBtn';
+    forcePushBtn.textContent = '以本機覆蓋雲端';
+    forcePushBtn.style.cssText = 'margin-right:4px;margin-bottom:4px;padding:3px 8px;cursor:pointer;font-size:12px;';
+
+    var pullOverwriteBtn = document.createElement('button');
+    pullOverwriteBtn.id = 'autoSyncPullOverwriteBtn';
+    pullOverwriteBtn.textContent = '以雲端覆蓋本機';
+    pullOverwriteBtn.style.cssText = 'margin-right:4px;margin-bottom:4px;padding:3px 8px;cursor:pointer;font-size:12px;';
+
+    var dismissBtn = document.createElement('button');
+    dismissBtn.id = 'autoSyncDismissBtn';
+    dismissBtn.textContent = '稍後處理';
+    dismissBtn.style.cssText = 'margin-bottom:4px;padding:3px 8px;cursor:pointer;font-size:12px;';
+
+    conflictBtns.appendChild(forcePushBtn);
+    conflictBtns.appendChild(pullOverwriteBtn);
+    conflictBtns.appendChild(dismissBtn);
+
+    conflictDiv.appendChild(conflictMsg);
+    conflictDiv.appendChild(conflictBtns);
+
+    body.appendChild(enableLabel);
+    body.appendChild(statusDiv);
+    body.appendChild(lastSyncDiv);
+    body.appendChild(queueDiv);
+    body.appendChild(btnDiv);
+    body.appendChild(conflictDiv);
+
+    panel.appendChild(header);
+    panel.appendChild(body);
+    document.body.appendChild(panel);
+
+    /* --- 事件綁定 --- */
+    var collapsed = true;
+    header.addEventListener('click', function () {
+      collapsed = !collapsed;
+      body.style.display = collapsed ? 'none' : 'block';
+    });
+
+    enableCb.addEventListener('change', function () {
+      autoSync.setSettings({ enabled: enableCb.checked });
+      updateUI();
+    });
+
+    pushBtn.addEventListener('click', function () {
+      autoSync.pushNow({ reason: 'manual-ui' }) /* PM 修：手動上傳也走衝突保護，衝突時顯示處理按鈕 */.then(updateUI);
+    });
+
+    pullBtn.addEventListener('click', function () {
+      autoSync.pullOnLoad().then(updateUI);
+    });
+
+    forcePushBtn.addEventListener('click', function () {
+      autoSync.resolveConflict('force-push').then(updateUI);
+    });
+
+    pullOverwriteBtn.addEventListener('click', function () {
+      autoSync.resolveConflict('pull-overwrite').then(updateUI);
+    });
+
+    dismissBtn.addEventListener('click', function () {
+      autoSync.resolveConflict('dismiss').then(updateUI);
+    });
+
+    /* --- 更新 UI --- */
+    function updateUI() {
+      if (typeof enableCb === 'undefined' || !enableCb) return;
+      var status = autoSync.getStatus();
+      var settings = autoSync.getSettings();
+
+      enableCb.checked = settings.enabled;
+
+      if (!status.loggedIn) {
+        statusDiv.textContent = '未登入（自動同步待命）';
+        statusDiv.style.color = '#999';
+      } else if (status.state === 'syncing') {
+        statusDiv.textContent = '同步中...';
+        statusDiv.style.color = '#007bff';
+      } else if (status.state === 'conflict') {
+        statusDiv.textContent = '⚠️ 衝突';
+        statusDiv.style.color = '#dc3545';
+      } else if (status.state === 'offline-queued') {
+        statusDiv.textContent = '離線（已排入佇列）';
+        statusDiv.style.color = '#fd7e14';
+      } else if (status.state === 'disabled') {
+        statusDiv.textContent = '已停用';
+        statusDiv.style.color = '#999';
+      } else if (status.state === 'not-logged-in') {
+        statusDiv.textContent = '未登入（自動同步待命）';
+        statusDiv.style.color = '#999';
+      } else if (status.state === 'error') {
+        statusDiv.textContent = '錯誤：' + (status.message || '');
+        statusDiv.style.color = '#dc3545';
+      } else {
+        statusDiv.textContent = status.message || '就緒';
+        statusDiv.style.color = '#28a745';
+      }
+
+      lastSyncDiv.textContent = status.lastSyncedAt
+        ? '最後同步：' + status.lastSyncedAt
+        : '尚未同步';
+
+      queueDiv.textContent = '佇列筆數：' + (status.queueLength || 0);
+
+      // 衝突顯示
+      if (status.conflict) {
+        conflictDiv.style.display = 'block';
+        conflictMsg.textContent = '雲端更新時間：' + (status.conflict.cloudUpdatedAt || '未知') +
+          '，本機未上傳：' + (status.conflict.dirtyKeys || []).length + ' 筆';
+      } else {
+        conflictDiv.style.display = 'none';
+      }
+    }
+
+    /* --- 監聽事件 --- */
+    window.addEventListener('storage', function (e) {
+      autoSync.handleStorageEvent(e);
+    });
+
+    window.addEventListener('twBookPosDataChanged', function (e) {
+      autoSync.handleDataChangedEvent(e);
+    });
+
+    window.addEventListener('online', function () {
+      autoSync.processQueue().then(updateUI);
+    });
+
+    document.addEventListener('click', function (e) {
+      autoSync.handleCheckoutClick(e);
+    }, true);
+
+    /* --- patch localStorage.setItem --- */
+    var settings = autoSync.getSettings();
+    if (settings.patchSetItem) {
+      var originalSetItem = localStorage.setItem.bind(localStorage);
+      var patched = false;
+      // 檢查是否已被 patch
+      if (!localStorage.setItem.__autoSyncPatched) {
+        localStorage.setItem = function (key, value) {
+          var oldVal = null;
+          try { oldVal = localStorage.getItem(key); } catch (e) { /* 忽略 */ }
+          var ret = originalSetItem(key, value); /* PM 修：先讀舊值、值有變才排程 */
+          if (!autoSync.isApplying() && isSyncableKey(key) && String(value) !== oldVal) {
+            autoSync.schedulePush('local-write');
+          }
+          return ret;
+        };
+        localStorage.setItem.__autoSyncPatched = true;
+        patched = true;
+      }
+    }
+
+    updateUI();
+
+    /* --- 延遲啟動 --- */
+    setTimeout(function () {
+      if (!_mounted) return;
+      autoSync.start().then(updateUI);
+    }, 800);
+
+    _mounted = true;
+    return autoSync;
+  }
+
+  /* ===== 匯出 ===== */
+  var exports = {
+    createAutoSync: createAutoSync,
+    mount: mount,
+    isSyncableKey: isSyncableKey,
+    hashValue: hashValue,
+    cloudMaxUpdatedAt: cloudMaxUpdatedAt,
+    detectConflict: detectConflict,
+    backoffMs: backoffMs,
+    DEFAULT_CONFIG: DEFAULT_CONFIG,
+    SETTINGS_KEY: SETTINGS_KEY,
+    META_KEY: META_KEY,
+    QUEUE_KEY: QUEUE_KEY,
+    SESSION_KEY: SESSION_KEY,
+    CONFIG_KEY: CONFIG_KEY
+  };
+
+
+  /* ===== Node 自測（PM 補：原稿自測段遭輸出上限截斷，核心與 UI 為 NVIDIA Qwen4 原稿）===== */
+  if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
+    (async function () {
+      var assert = require('assert');
+      var n = 0;
+      function pass(name) { n++; console.log('PASS ' + name); }
+      function mem() {
+        var m = {};
+        return {
+          get length() { return Object.keys(m).length; },
+          key: function (i) { return Object.keys(m)[i]; },
+          getItem: function (k) { return k in m ? m[k] : null; },
+          setItem: function (k, v) { m[k] = String(v); },
+          removeItem: function (k) { delete m[k]; }
+        };
+      }
+      function timers() {
+        var pending = [];
+        return {
+          pending: pending,
+          setTimeout: function (fn, ms) { var t = { fn: fn, ms: ms, cleared: false }; pending.push(t); return t; },
+          clearTimeout: function (t) { if (t) t.cleared = true; },
+          runAll: function () {
+            var list = pending.splice(0, pending.length);
+            list.forEach(function (t) { if (!t.cleared) t.fn(); });
+            return list.filter(function (t) { return !t.cleared; }).length;
+          }
+        };
+      }
+      var NOW = Date.parse('2026-12-18T10:00:00Z');
+      function login(st) {
+        st.setItem(SESSION_KEY, JSON.stringify({
+          access_token: 'AT', refresh_token: 'RT',
+          expires_at: Math.floor(NOW / 1000) + 3600, user: { id: 'u1', email: 'shop@example.com' }
+        }));
+      }
+      function resp(status, body) {
+        return { ok: status >= 200 && status < 300, status: status, json: async function () { return body; } };
+      }
+      var tick = function () { return new Promise(function (r) { setImmediate(r); }); };
+
+      // 1 未登入：不 fetch、不丟例外
+      var calls1 = 0;
+      var a1 = createAutoSync({ storage: mem(), now: function () { return NOW; },
+        fetchImpl: async function () { calls1++; return resp(200, []); } });
+      assert.strictEqual((await a1.pullOnLoad()).skipped, true);
+      assert.strictEqual((await a1.pushNow()).skipped, true);
+      assert.strictEqual(a1.schedulePush('x'), false);
+      assert.strictEqual(calls1, 0);
+      pass('未登入不動作不報錯、零 fetch');
+
+      // 2 已登入開頁下載：雲端較新、本機乾淨 -> 套用
+      var st2 = mem(); login(st2);
+      st2.setItem('twBookPosCatalogV1', '{"old":1}');
+      st2.setItem(META_KEY, JSON.stringify({ lastSyncedAt: '2026-12-18T09:00:00Z',
+        hashes: { twBookPosCatalogV1: hashValue('{"old":1}') } }));
+      var a2 = createAutoSync({ storage: st2, now: function () { return NOW; },
+        fetchImpl: async function (u, o) {
+          assert.strictEqual(o.headers.apikey, DEFAULT_CONFIG.anonKey);
+          assert.strictEqual(o.headers.Authorization, 'Bearer AT');
+          return resp(200, [
+            { id: 'twBookPosCatalogV1', payload: { value: '{"new":2}' }, updated_at: '2026-12-18T09:30:00Z' },
+            { id: SESSION_KEY, payload: { value: 'evil' }, updated_at: '2026-12-18T09:30:00Z' }
+          ]);
+        } });
+      var r2 = await a2.pullOnLoad();
+      assert.strictEqual(r2.ok, true, JSON.stringify(r2));
+      assert.strictEqual(st2.getItem('twBookPosCatalogV1'), '{"new":2}');
+      assert.strictEqual(JSON.parse(st2.getItem(SESSION_KEY)).access_token, 'AT');
+      assert.deepStrictEqual(a2.dirtyKeys(), []);
+      pass('開頁自動下載套用雲端較新資料、session 列不覆寫');
+
+      // 3 衝突保護：雲端較新 + 本機 dirty -> 不 POST；force-push 才上傳
+      var st3 = mem(); login(st3);
+      st3.setItem('twBookPosCatalogV1', '{"local":1}');
+      st3.setItem(META_KEY, JSON.stringify({ lastSyncedAt: '2026-12-18T09:00:00Z',
+        hashes: { twBookPosCatalogV1: hashValue('{"base":0}') } }));
+      var posts3 = 0;
+      var a3 = createAutoSync({ storage: st3, now: function () { return NOW; },
+        fetchImpl: async function (u, o) {
+          if (o.method === 'POST') { posts3++; return resp(201, []); }
+          return resp(200, [{ id: 'twBookPosCatalogV1', payload: { value: '{"cloud":9}' },
+            updated_at: '2026-12-18T09:30:00Z' }]);
+        } });
+      var r3 = await a3.pushNow();
+      assert.strictEqual(r3.conflict, true);
+      assert.strictEqual(posts3, 0);
+      assert.strictEqual(a3.getStatus().state, 'conflict');
+      var r3b = await a3.resolveConflict('force-push');
+      assert.strictEqual(r3b.ok, true);
+      assert.strictEqual(posts3, 1);
+      pass('衝突保護擋上傳、resolveConflict force-push 才覆蓋');
+
+      // 4 上傳成功：headers、body 不含 session/自身 key、dirty 清空
+      var st4 = mem(); login(st4);
+      st4.setItem('twBookPosCatalogV1', '{"a":1}');
+      st4.setItem(SETTINGS_KEY, '{"enabled":true}');
+      var seen4 = null;
+      var a4 = createAutoSync({ storage: st4, now: function () { return NOW; },
+        fetchImpl: async function (u, o) {
+          if (o.method === 'POST') { seen4 = { u: u, o: o }; return resp(201, []); }
+          return resp(200, []);
+        } });
+      assert.strictEqual((await a4.pushNow()).ok, true);
+      assert.strictEqual(seen4.o.headers.apikey, DEFAULT_CONFIG.anonKey);
+      assert.strictEqual(seen4.o.headers.Authorization, 'Bearer AT');
+      assert.ok(seen4.o.body.indexOf('twBookPosCatalogV1') > -1);
+      assert.strictEqual(seen4.o.body.indexOf(SESSION_KEY), -1);
+      assert.strictEqual(seen4.o.body.indexOf('knowderAutoSync'), -1);
+      assert.deepStrictEqual(a4.dirtyKeys(), []);
+      pass('上傳 headers 正確、body 不含 session/自身狀態 key');
+
+      // 5 debounce：三次只排一次、只 POST 一次
+      var st5 = mem(); login(st5);
+      st5.setItem('twBookPosSalesV1', '[1]');
+      var tm5 = timers(); var posts5 = 0;
+      var a5 = createAutoSync({ storage: st5, now: function () { return NOW; },
+        setTimeoutImpl: tm5.setTimeout, clearTimeoutImpl: tm5.clearTimeout,
+        fetchImpl: async function (u, o) {
+          if (o.method === 'POST') { posts5++; return resp(201, []); }
+          return resp(200, []);
+        } });
+      a5.schedulePush('a'); a5.schedulePush('b'); a5.notifyChanged('c');
+      assert.strictEqual(tm5.runAll(), 1);
+      await tick(); await tick();
+      assert.strictEqual(posts5, 1);
+      pass('debounce 合併多次變更只上傳一次');
+
+      // 6 離線佇列 + backoff + 恢復重試清佇列
+      assert.strictEqual(backoffMs(1), 5000);
+      assert.strictEqual(backoffMs(2), 10000);
+      assert.strictEqual(backoffMs(99), 300000);
+      var st6 = mem(); login(st6);
+      st6.setItem('twBookPosSalesV1', '[2]');
+      var tm6 = timers(); var online6 = false;
+      var a6 = createAutoSync({ storage: st6, now: function () { return NOW; },
+        setTimeoutImpl: tm6.setTimeout, clearTimeoutImpl: tm6.clearTimeout,
+        fetchImpl: async function (u, o) {
+          if (!online6) throw new Error('offline');
+          if (o.method === 'POST') return resp(201, []);
+          return resp(200, []);
+        } });
+      var r6 = await a6.pushNow();
+      assert.strictEqual(r6.queued, true);
+      assert.strictEqual(JSON.parse(st6.getItem(QUEUE_KEY)).length, 1);
+      assert.strictEqual(a6.getStatus().state, 'offline-queued');
+      online6 = true;
+      assert.strictEqual((await a6.processQueue()).ok, true);
+      assert.strictEqual(JSON.parse(st6.getItem(QUEUE_KEY)).length, 0);
+      pass('離線入佇列、backoff 正確、恢復後重試成功清佇列');
+
+      // 7 storage / 結帳 hook
+      var st7 = mem(); login(st7);
+      var tm7 = timers();
+      var a7 = createAutoSync({ storage: st7, now: function () { return NOW; },
+        setTimeoutImpl: tm7.setTimeout, clearTimeoutImpl: tm7.clearTimeout,
+        fetchImpl: async function () { return resp(200, []); } });
+      assert.strictEqual(a7.handleStorageEvent({ key: 'twBookPosSalesV1', oldValue: '[]', newValue: '[1]' }), true);
+      assert.strictEqual(a7.handleStorageEvent({ key: SESSION_KEY, oldValue: 'a', newValue: 'b' }), false);
+      assert.strictEqual(a7.handleCheckoutClick({ target: { id: 'checkoutBtn' } }), true);
+      assert.strictEqual(a7.handleCheckoutClick({ target: { id: 'otherBtn' } }), false);
+      assert.strictEqual(a7.handleDataChangedEvent({}), true);
+      pass('storage/自訂事件/結帳按鈕 hook 觸發正確、session 變更不觸發');
+
+      // 8 停用不 fetch；假 supabaseApi 優先呼叫
+      var st8 = mem(); login(st8);
+      st8.setItem('twBookPosCatalogV1', '{"a":1}');
+      var calls8 = 0;
+      var a8 = createAutoSync({ storage: st8, now: function () { return NOW; },
+        fetchImpl: async function () { calls8++; return resp(200, []); } });
+      a8.setSettings({ enabled: false });
+      assert.strictEqual((await a8.pushNow()).skipped, true);
+      assert.strictEqual(calls8, 0);
+      var apiCalls = [];
+      var fakeApi = {
+        getConfig: function () { return { url: DEFAULT_CONFIG.url, anonKey: DEFAULT_CONFIG.anonKey }; },
+        createClient: function () {
+          return {
+            pullSnapshot: async function (apply) { apiCalls.push('pull:' + apply); return { ok: true, rows: [], applied: [] }; },
+            pushSnapshot: async function () { apiCalls.push('push'); return { ok: true, pushed: ['twBookPosCatalogV1'] }; }
+          };
+        }
+      };
+      var st8b = mem(); login(st8b);
+      st8b.setItem('twBookPosCatalogV1', '{"a":1}');
+      var a8b = createAutoSync({ storage: st8b, supabaseApi: fakeApi, now: function () { return NOW; },
+        fetchImpl: async function () { throw new Error('不應直接 fetch'); } });
+      assert.strictEqual((await a8b.pushNow()).ok, true);
+      assert.deepStrictEqual(apiCalls, ['pull:false', 'push']);
+      pass('停用不動作；有 TwBookPosSupabase 時優先用其 pull/push 公開函式');
+
+      console.log('ALL PASS (' + n + ')');
+    })().catch(function (e) { console.error('SELF-TEST FAILED:', e); process.exit(1); });
+  }
+
+  return exports;
+});
+
+</script>
+<!-- inline next-multistore.js -->
+<script>
+(function (global) {
+  'use strict';
+
+  /* 檔案：next-multistore.js
+     用途：知識達文化圖書銷售系統 — 多店/多帳號權限（分店、店員 PIN、角色守門、分店庫存、調撥單）
+     作者：🐧QQ團 deepseek-v4.1-flash（WorkBuddy 國際站 free 模型；主力 hy4flash-free 於 2026-12-18 派工輸出被 token 上限截斷，依指示改備援 deepseek-v4.1-flash 完成，credit 0）
+     QA 整合修正（PM 驗收）：登出同步舊角色鍵、面板調撥查角色、台帳欄位相容、銷售只扣 stock 時以目前分店對帳 stockByStore。
+     誠實限制：
+       1) 本機 localStorage 權限守門僅為前端體驗與防誤操作，可被開發者工具／竄改 JS 繞過，並非伺服器端安全機制。
+       2) PIN 只存 SHA-256 hash（輸入加鹽字串 'twBookPos:'），不存明文；仍不足以抵抗弱密碼暴力破解。
+       3) 所有敏感操作仍須在後端二次驗證。 */
+
+  var K = {
+    STORES: 'twBookPosStoresV1',
+    CURRENT_STORE: 'twBookPosCurrentStoreV1',
+    STAFF: 'twBookPosStaffV1',
+    TRANSFERS: 'twBookPosTransfersV1',
+    CATALOG: 'twBookPosCatalogV1',
+    LEDGER: 'twBookPosLedgerV1',
+    CURRENT_STAFF: 'twBookPosCurrentStaffV1',
+    LEGACY_ROLE: 'twBookPosRoleV1'
+  };
+
+  function makeMemoryStorage() {
+    var m = Object.create(null);
+    return {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; },
+      setItem: function (k, v) { m[k] = String(v); },
+      removeItem: function (k) { delete m[k]; }
+    };
+  }
+
+  var localStore, sessionStore;
+  function initDefaultStorage() {
+    localStore = (global.localStorage && typeof global.localStorage.getItem === 'function') ? global.localStorage : makeMemoryStorage();
+    sessionStore = (global.sessionStorage && typeof global.sessionStorage.getItem === 'function') ? global.sessionStorage : makeMemoryStorage();
+  }
+  initDefaultStorage();
+
+  function setStorage(local, session) {
+    localStore = (local && typeof local.getItem === 'function') ? local : makeMemoryStorage();
+    sessionStore = (session && typeof session.getItem === 'function') ? session : makeMemoryStorage();
+  }
+
+  function loadJSON(store, key, fallback) {
+    try {
+      var raw = store.getItem(key);
+      if (raw === null || raw === undefined || raw === '') return clone(fallback);
+      var v = JSON.parse(raw);
+      return v == null ? clone(fallback) : v;
+    } catch (e) {
+      return clone(fallback);
+    }
+  }
+  function saveJSON(store, key, value) {
+    try { store.setItem(key, JSON.stringify(value)); return true; }
+    catch (e) { return false; }
+  }
+  function clone(v) {
+    if (v === null || typeof v !== 'object') return v;
+    try { return JSON.parse(JSON.stringify(v)); } catch (e) { return Array.isArray(v) ? [] : {}; }
+  }
+  function nowIso() { return new Date().toISOString(); }
+  function uid(prefix) {
+    return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  /* ---------- 分店 ---------- */
+  function ensureStores() {
+    var stores = loadJSON(localStore, K.STORES, []);
+    if (!Array.isArray(stores) || stores.length === 0) {
+      stores = [{ id: 'main', name: '總店', createdAt: nowIso() }];
+      saveJSON(localStore, K.STORES, stores);
+    }
+    return stores;
+  }
+  function listStores() { return ensureStores(); }
+
+  function addStore(name) {
+    name = String(name == null ? '' : name).trim();
+    if (!name) return { ok: false, error: '店名不可為空' };
+    var stores = ensureStores();
+    for (var i = 0; i < stores.length; i++) {
+      if (String(stores[i].name) === name) return { ok: false, error: '已有同名分店：' + name };
+    }
+    var store = { id: uid('ST'), name: name, createdAt: nowIso() };
+    stores.push(store);
+    saveJSON(localStore, K.STORES, stores);
+    return { ok: true, store: clone(store) };
+  }
+
+  function storeExists(id) {
+    var stores = ensureStores();
+    for (var i = 0; i < stores.length; i++) if (stores[i].id === id) return true;
+    return false;
+  }
+
+  function getCurrentStoreId() {
+    var stores = ensureStores();
+    var id = localStore.getItem(K.CURRENT_STORE);
+    if (id && storeExists(id)) return id;
+    var first = stores[0].id;
+    if (id !== first) localStore.setItem(K.CURRENT_STORE, first);
+    return first;
+  }
+
+  function setCurrentStore(id) {
+    if (!storeExists(id)) return { ok: false, error: '分店不存在：' + id };
+    localStore.setItem(K.CURRENT_STORE, id);
+    return { ok: true };
+  }
+
+  /* ---------- PIN 雜湊 ---------- */
+  function hashPin(pin) {
+    var input = 'twBookPos:' + String(pin == null ? '' : pin);
+    // node 環境優先使用 node:crypto（同步包成 Promise）
+    if (typeof require === 'function') {
+      try {
+        var nodeCrypto = require('crypto');
+        if (nodeCrypto && typeof nodeCrypto.createHash === 'function') {
+          var hex = nodeCrypto.createHash('sha256').update(input, 'utf8').digest('hex');
+          return Promise.resolve(hex);
+        }
+      } catch (e) { /* 非 node 環境，落到 webcrypto */ }
+    }
+    if (global.crypto && global.crypto.subtle && typeof global.TextEncoder === 'function') {
+      var data = new TextEncoder().encode(input);
+      return global.crypto.subtle.digest('SHA-256', data).then(function (buf) {
+        var bytes = new Uint8Array(buf), out = '';
+        for (var i = 0; i < bytes.length; i++) out += ('0' + bytes[i].toString(16)).slice(-2);
+        return out;
+      });
+    }
+    return Promise.reject(new Error('無可用 SHA-256 實作'));
+  }
+
+  /* ---------- 店員 ---------- */
+  var ROLES = { admin: true, clerk: true, viewer: true };
+
+  function loadStaffRaw() {
+    var arr = loadJSON(localStore, K.STAFF, []);
+    return Array.isArray(arr) ? arr : [];
+  }
+  function saveStaffRaw(arr) { saveJSON(localStore, K.STAFF, arr); }
+  function stripPinHash(s) {
+    return { id: s.id, name: s.name, role: s.role, storeId: s.storeId || null, createdAt: s.createdAt || null };
+  }
+  function listStaff() {
+    return loadStaffRaw().map(stripPinHash);
+  }
+
+  function addStaff(opts) {
+    opts = opts || {};
+    var name = String(opts.name == null ? '' : opts.name).trim();
+    var role = String(opts.role || 'clerk');
+    var pin = String(opts.pin == null ? '' : opts.pin);
+    var storeId = opts.storeId || null;
+
+    if (!name) return Promise.resolve({ ok: false, error: '姓名不可為空' });
+    if (!ROLES[role]) return Promise.resolve({ ok: false, error: '角色僅限 admin/clerk/viewer' });
+    if (!/^\d{4,}$|^.{4,}$/.test(pin) || pin.length < 4) return Promise.resolve({ ok: false, error: 'PIN 至少 4 碼' });
+
+    var arr = loadStaffRaw();
+    for (var i = 0; i < arr.length; i++) if (arr[i].name === name) return Promise.resolve({ ok: false, error: '已有同名店員：' + name });
+
+    // 第一位店員強制 admin，避免鎖死
+    if (arr.length === 0) role = 'admin';
+
+    if (storeId && !storeExists(storeId)) return Promise.resolve({ ok: false, error: '分店不存在：' + storeId });
+
+    return hashPin(pin).then(function (pinHash) {
+      var staff = { id: uid('SF'), name: name, role: role, storeId: storeId, pinHash: pinHash, createdAt: nowIso() };
+      arr.push(staff);
+      saveStaffRaw(arr);
+      return { ok: true, staff: stripPinHash(staff) };
+    });
+  }
+
+  function loginStaff(id, pin) {
+    var arr = loadStaffRaw();
+    var found = null;
+    for (var i = 0; i < arr.length; i++) if (arr[i].id === id) { found = arr[i]; break; }
+    if (!found) return Promise.resolve({ ok: false, error: '找不到該店員' });
+    return hashPin(pin).then(function (h) {
+      if (h !== found.pinHash) return { ok: false, error: 'PIN 錯誤' };
+      sessionStore.setItem(K.CURRENT_STAFF, found.id);
+      // 同步舊版角色鍵
+      var legacy = found.role === 'admin' ? 'admin' : 'staff';
+      try { sessionStore.setItem(K.LEGACY_ROLE, legacy); } catch (e) {}
+      return { ok: true, staff: stripPinHash(found) };
+    });
+  }
+
+  function logoutStaff() {
+    sessionStore.removeItem(K.CURRENT_STAFF);
+    // QA: 有店員帳號時舊守門（twBookPosRoleV1 缺值預設 admin）不可放行，登出同步為 staff
+    try {
+      if (loadStaffRaw().length > 0) sessionStore.setItem(K.LEGACY_ROLE, 'staff');
+      else sessionStore.removeItem(K.LEGACY_ROLE);
+    } catch (e) {}
+    return { ok: true };
+  }
+
+  function getCurrentStaff() {
+    var id = sessionStore.getItem(K.CURRENT_STAFF);
+    if (!id) return null;
+    var arr = loadStaffRaw();
+    for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return stripPinHash(arr[i]);
+    return null;
+  }
+
+  function getCurrentRole() {
+    var arr = loadStaffRaw();
+    if (arr.length === 0) return 'admin'; // 相容舊版：無帳號視為管理員
+    var cur = getCurrentStaff();
+    if (!cur) return 'viewer';
+    return cur.role;
+  }
+
+  /* ---------- 權限 ---------- */
+  function can(role, action) {
+    if (!action) return true;
+    if (role === 'admin') return true;
+    if (role === 'clerk') {
+      return ['view', 'sell', 'editProduct', 'transfer', 'mutate'].indexOf(action) >= 0;
+    }
+    if (role === 'viewer') {
+      return action === 'view';
+    }
+    return false;
+  }
+
+  function classifyAction(elLike) {
+    if (!elLike) return null;
+    var ds = (elLike.dataset && typeof elLike.dataset === 'object') ? elLike.dataset : {};
+    function attr(n) {
+      if (typeof elLike.getAttribute === 'function') {
+        try { var v = elLike.getAttribute(n); return v == null ? null : v; } catch (e) { return null; }
+      }
+      return null;
+    }
+    var rawTokens = [
+      ds.perm, ds.action, attr('data-perm'), attr('data-action')
+    ].filter(function (v) { return v != null && String(v).trim() !== ''; }).map(function (v) { return String(v).trim(); });
+
+    for (var i = 0; i < rawTokens.length; i++) {
+      var t = rawTokens[i];
+      var mapped = mapPermToken(t);
+      if (mapped) return mapped;
+    }
+
+    var text = String(elLike.textContent == null ? '' : elLike.textContent);
+    var extra = '';
+    if (typeof elLike.getAttribute === 'function') {
+      ['onclick', 'title'].forEach(function (n) { try { var v = elLike.getAttribute(n); if (v) extra += ' ' + v; } catch (e) {} });
+    }
+    var hay = text + ' ' + extra;
+
+    if (hay.indexOf('刪除') >= 0 || /deleteProduct/i.test(hay) || /\bdelete\b/i.test(hay)) return 'delete';
+    if (hay.indexOf('匯入還原') >= 0 || hay.indexOf('還原') >= 0) return 'restore';
+    if (hay.indexOf('匯出') >= 0) return 'export';
+    if (hay.indexOf('匯入') >= 0) return 'import';
+    if (hay.indexOf('成本') >= 0) return 'editCost';
+    if (/新增|儲存|編輯|執行|確認|結帳|收款|調撥|盤點|退貨|進貨|刪除|移除|取消訂單/.test(hay)) return 'mutate';
+    return null;
+  }
+
+  function mapPermToken(t) {
+    var s = t.toLowerCase();
+    if (s === 'delete' || s === 'deleteproduct') return 'delete';
+    if (s === 'cost' || s === 'editcost') return 'editCost';
+    if (s === 'import') return 'import';
+    if (s === 'restore') return 'restore';
+    if (s === 'export') return 'export';
+    if (s === 'sell') return 'sell';
+    if (s === 'transfer') return 'transfer';
+    if (s === 'editproduct') return 'editProduct';
+    if (s === 'mutate') return 'mutate';
+    if (s === 'view') return 'view';
+    return null;
+  }
+
+  function guardDecision(role, action) {
+    if (action === null || action === undefined) return { allow: true };
+    if (can(role, action)) return { allow: true };
+    return { allow: false, reason: '目前角色（' + role + '）不可執行此操作' };
+  }
+
+  /* ---------- 分店庫存 ---------- */
+  function loadCatalog() {
+    var c = loadJSON(localStore, K.CATALOG, {});
+    return (c && typeof c === 'object') ? c : {};
+  }
+  function saveCatalog(c) { saveJSON(localStore, K.CATALOG, c); }
+
+  function getStoreStock(product, storeId) {
+    if (!product || typeof product !== 'object') return 0;
+    reconcileStock(product);
+    return Number(product.stockByStore[storeId] || 0);
+  }
+
+  function ensureStockByStore(product) {
+    if (!product || typeof product !== 'object') return product;
+    if (!product.stockByStore || typeof product.stockByStore !== 'object') {
+      var firstId = getCurrentStoreId();
+      var stores = ensureStores();
+      var base = (stores[0] && stores[0].id) || firstId || 'main';
+      var amount = Number(product.stock || 0);
+      var map = {};
+      map[base] = isFinite(amount) ? amount : 0;
+      product.stockByStore = map;
+    }
+    return product;
+  }
+
+  function syncStock(product) {
+    if (!product || typeof product !== 'object') return 0;
+    ensureStockByStore(product);
+    var total = 0;
+    for (var k in product.stockByStore) {
+      if (Object.prototype.hasOwnProperty.call(product.stockByStore, k)) {
+        var n = Number(product.stockByStore[k] || 0);
+        if (!isFinite(n)) n = 0;
+        product.stockByStore[k] = n;
+        total += n;
+      }
+    }
+    product.stock = total;
+    return total;
+  }
+
+  // QA: 既有銷售流程只扣 product.stock、不動 stockByStore；對帳把差額歸目前分店，
+  // 避免 syncStock 把已售出庫存復活。legacy stock 為總量真相。
+  function reconcileStock(product) {
+    if (!product || typeof product !== 'object') return product;
+    var hadMap = !!(product.stockByStore && typeof product.stockByStore === 'object');
+    ensureStockByStore(product);
+    if (hadMap) {
+      var sum = 0;
+      for (var k in product.stockByStore) {
+        if (Object.prototype.hasOwnProperty.call(product.stockByStore, k)) sum += Number(product.stockByStore[k] || 0);
+      }
+      var diff = Number(product.stock || 0) - sum;
+      if (diff !== 0) {
+        var cur = getCurrentStoreId();
+        product.stockByStore[cur] = Number(product.stockByStore[cur] || 0) + diff;
+      }
+    }
+    syncStock(product);
+    return product;
+  }
+
+  function migrateCatalog() {
+    var catalog = loadCatalog();
+    var count = 0;
+    for (var barcode in catalog) {
+      if (!Object.prototype.hasOwnProperty.call(catalog, barcode)) continue;
+      var p = catalog[barcode];
+      if (!p || typeof p !== 'object') continue;
+      reconcileStock(p);
+      count++;
+    }
+    saveCatalog(catalog);
+    return { ok: true, count: count };
+  }
+
+  /* ---------- 調撥 ---------- */
+  var STATUS_TEXT = { pending: '待出庫', shipped: '運送中', received: '已入庫', cancelled: '已取消' };
+
+  function loadTransfers() {
+    var arr = loadJSON(localStore, K.TRANSFERS, []);
+    if (!Array.isArray(arr)) return [];
+    // 舊紀錄無 status 視為 received
+    for (var i = 0; i < arr.length; i++) {
+      if (!arr[i].status) arr[i].status = 'received';
+      if (arr[i].qty != null) arr[i].qty = Number(arr[i].qty) || 0;
+    }
+    return arr;
+  }
+  function saveTransfers(arr) { saveJSON(localStore, K.TRANSFERS, arr); }
+
+  function loadLedger() {
+    var arr = loadJSON(localStore, K.LEDGER, []);
+    return Array.isArray(arr) ? arr : [];
+  }
+  function appendLedger(entry) {
+    var arr = loadLedger();
+    arr.push(entry);
+    saveJSON(localStore, K.LEDGER, arr);
+  }
+  function listLedger() { return loadLedger(); }
+
+  function findTransferIndex(arr, id) {
+    for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return i;
+    return -1;
+  }
+
+  function createTransfer(opts) {
+    try {
+      opts = opts || {};
+      var barcode = String(opts.barcode == null ? '' : opts.barcode).trim();
+      var fromId = String(opts.fromStoreId || '');
+      var toId = String(opts.toStoreId || '');
+      var qty = Number(opts.qty);
+      var catalog = loadCatalog();
+      var product = catalog[barcode];
+      if (!barcode || !product) return { ok: false, error: '找不到商品：' + barcode };
+      if (!storeExists(fromId)) return { ok: false, error: '來源分店不存在' };
+      if (!storeExists(toId)) return { ok: false, error: '目的分店不存在' };
+      if (fromId === toId) return { ok: false, error: '來源與目的分店不可相同' };
+      if (!isFinite(qty) || qty <= 0 || Math.floor(qty) !== qty) return { ok: false, error: '數量須為正整數' };
+      reconcileStock(product);
+      var have = Number(product.stockByStore[fromId] || 0);
+      if (have < qty) return { ok: false, error: '來源分店庫存不足（現有 ' + have + '，需要 ' + qty + '）' };
+
+      saveCatalog(catalog);
+      var arr = loadTransfers();
+      var rec = {
+        id: uid('TR'),
+        date: nowIso().slice(0, 10),
+        createdAt: nowIso(),
+        barcode: barcode,
+        title: product.title || barcode,
+        fromId: fromId,
+        toId: toId,
+        qty: qty,
+        status: 'pending',
+        shippedAt: null,
+        receivedAt: null,
+        note: opts.note ? String(opts.note) : '',
+        by: opts.by ? String(opts.by) : ''
+      };
+      arr.push(rec);
+      saveTransfers(arr);
+      return { ok: true, transfer: clone(rec) };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message || e) };
+    }
+  }
+
+  function shipTransfer(id) {
+    try {
+      var arr = loadTransfers();
+      var idx = findTransferIndex(arr, id);
+      if (idx < 0) return { ok: false, error: '找不到調撥單' };
+      var t = arr[idx];
+      if (t.status !== 'pending') return { ok: false, error: '僅待出庫的調撥單可出庫（目前：' + t.status + '）' };
+      var catalog = loadCatalog();
+      var product = catalog[t.barcode];
+      if (!product) return { ok: false, error: '商品不存在' };
+      reconcileStock(product);
+      var have = Number(product.stockByStore[t.fromId] || 0);
+      if (have < t.qty) return { ok: false, error: '來源分店庫存不足（現有 ' + have + '，需要 ' + t.qty + '）' };
+      product.stockByStore[t.fromId] = have - t.qty;
+      if (product.stockByStore[t.toId] == null) product.stockByStore[t.toId] = 0;
+      syncStock(product);
+      saveCatalog(catalog);
+
+      t.status = 'shipped';
+      t.shippedAt = nowIso();
+      saveTransfers(arr);
+      appendLedger({
+        id: uid('LG'), time: nowIso(), date: nowIso().slice(0, 10), type: 'transfer-out',
+        barcode: t.barcode, title: t.title || t.barcode, qty: -t.qty, amount: 0, ref: t.id,
+        note: '跨店調撥出庫 ' + t.qty + ' 件',
+        fromId: t.fromId, toId: t.toId, storeId: t.fromId, by: t.by || ''
+      });
+      return { ok: true, transfer: clone(t) };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message || e) };
+    }
+  }
+
+  function receiveTransfer(id) {
+    try {
+      var arr = loadTransfers();
+      var idx = findTransferIndex(arr, id);
+      if (idx < 0) return { ok: false, error: '找不到調撥單' };
+      var t = arr[idx];
+      if (t.status !== 'shipped') return { ok: false, error: '僅運送中的調撥單可入庫（目前：' + t.status + '）' };
+      var catalog = loadCatalog();
+      var product = catalog[t.barcode];
+      if (!product) return { ok: false, error: '商品不存在' };
+      reconcileStock(product);
+      product.stockByStore[t.toId] = Number(product.stockByStore[t.toId] || 0) + t.qty;
+      syncStock(product);
+      saveCatalog(catalog);
+
+      t.status = 'received';
+      t.receivedAt = nowIso();
+      saveTransfers(arr);
+      appendLedger({
+        id: uid('LG'), time: nowIso(), date: nowIso().slice(0, 10), type: 'transfer-in',
+        barcode: t.barcode, title: t.title || t.barcode, qty: t.qty, amount: 0, ref: t.id,
+        note: '跨店調撥入庫 ' + t.qty + ' 件',
+        fromId: t.fromId, toId: t.toId, storeId: t.toId, by: t.by || ''
+      });
+      return { ok: true, transfer: clone(t) };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message || e) };
+    }
+  }
+
+  function cancelTransfer(id) {
+    try {
+      var arr = loadTransfers();
+      var idx = findTransferIndex(arr, id);
+      if (idx < 0) return { ok: false, error: '找不到調撥單' };
+      var t = arr[idx];
+      if (t.status === 'pending') {
+        t.status = 'cancelled';
+        t.cancelledAt = nowIso();
+        saveTransfers(arr);
+        return { ok: true, transfer: clone(t) };
+      }
+      if (t.status === 'shipped') {
+        var catalog = loadCatalog();
+        var product = catalog[t.barcode];
+        if (!product) return { ok: false, error: '商品不存在' };
+        reconcileStock(product);
+        product.stockByStore[t.fromId] = Number(product.stockByStore[t.fromId] || 0) + t.qty;
+        if (product.stockByStore[t.toId] == null) product.stockByStore[t.toId] = 0;
+        syncStock(product);
+        saveCatalog(catalog);
+        t.status = 'cancelled';
+        t.cancelledAt = nowIso();
+        saveTransfers(arr);
+        appendLedger({
+          id: uid('LG'), time: nowIso(), date: nowIso().slice(0, 10), type: 'transfer-cancel',
+          barcode: t.barcode, title: t.title || t.barcode, qty: t.qty, amount: 0, ref: t.id,
+          note: '跨店調撥取消退回 ' + t.qty + ' 件',
+          fromId: t.fromId, toId: t.toId, storeId: t.fromId, by: t.by || ''
+        });
+        return { ok: true, transfer: clone(t) };
+      }
+      return { ok: false, error: '此狀態不可取消：' + t.status };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message || e) };
+    }
+  }
+
+  function listTransfers() { return loadTransfers(); }
+
+  /* ---------- 瀏覽器 UI ---------- */
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  var uiInited = false;
+  function hasDocument() { return typeof global.document !== 'undefined' && global.document && typeof global.document.createElement === 'function'; }
+
+  function showMessage(msg) {
+    try {
+      if (typeof global.showStatus === 'function') { global.showStatus(msg); return; }
+    } catch (e) {}
+    if (global.alert) { try { global.alert(msg); return; } catch (e2) {} }
+    if (global.console && global.console.warn) global.console.warn(msg);
+  }
+
+  function applyCostGuard() {
+    if (!hasDocument()) return;
+    var role = getCurrentRole();
+    var lock = (role === 'clerk' || role === 'viewer');
+    var inputs = global.document.querySelectorAll('input');
+    for (var i = 0; i < inputs.length; i++) {
+      var el = inputs[i];
+      if (el.getAttribute && el.getAttribute('data-ms-panel')) continue;
+      var hay = ((el.id || '') + ' ' + (el.name || '') + ' ' + (el.placeholder || '')).toLowerCase();
+      if (hay.indexOf('cost') >= 0 || hay.indexOf('成本') >= 0) {
+        if (lock) {
+          el.disabled = true;
+          el.title = '目前角色不可修改成本';
+        } else {
+          el.disabled = false;
+          if (el.title === '目前角色不可修改成本') el.title = '';
+        }
+      }
+    }
+  }
+
+  function panelHtml() {
+    var stores = listStores();
+    var curStoreId = getCurrentStoreId();
+    var curStaff = getCurrentStaff();
+    var role = getCurrentRole();
+    var staff = listStaff();
+    var catalog = loadCatalog();
+    var transfers = listTransfers().slice(-20).reverse();
+    var storesMap = {};
+    stores.forEach(function (s) { storesMap[s.id] = s.name; });
+
+    var isAdmin = role === 'admin';
+    var canTransfer = can(role, 'transfer');
+
+    var storeOpts = stores.map(function (s) {
+      return '<option value="' + escapeHtml(s.id) + '"' + (s.id === curStoreId ? ' selected' : '') + '>' + escapeHtml(s.name) + '</option>';
+    }).join('');
+
+    var staffLoginOpts = '<option value="">— 選擇店員 —</option>' + staff.map(function (s) {
+      return '<option value="' + escapeHtml(s.id) + '">' + escapeHtml(s.name) + '（' + escapeHtml(s.role) + '）</option>';
+    }).join('');
+
+    var prodOpts = '<option value="">— 選擇商品 —</option>' + Object.keys(catalog).map(function (bc) {
+      var p = catalog[bc];
+      var have = getStoreStock(p, curStoreId);
+      return '<option value="' + escapeHtml(bc) + '">' + escapeHtml((p.title || bc) + '（' + bc + '）本店庫存 ' + have) + '</option>';
+    }).join('');
+
+    var transferRows = transfers.map(function (t) {
+      var fromName = storesMap[t.fromId] || t.fromId;
+      var toName = storesMap[t.toId] || t.toId;
+      var st = STATUS_TEXT[t.status] || t.status;
+      var actions = '';
+      if (t.status === 'pending') {
+        actions = '<button data-ms-panel="1" data-ms-act="ship" data-id="' + escapeHtml(t.id) + '"' + (canTransfer ? '' : ' disabled') + '>出庫</button> ' +
+                  '<button data-ms-panel="1" data-ms-act="cancel" data-id="' + escapeHtml(t.id) + '"' + (canTransfer ? '' : ' disabled') + '>取消</button>';
+      } else if (t.status === 'shipped') {
+        actions = '<button data-ms-panel="1" data-ms-act="receive" data-id="' + escapeHtml(t.id) + '"' + (canTransfer ? '' : ' disabled') + '>入庫確認</button> ' +
+                  '<button data-ms-panel="1" data-ms-act="cancel" data-id="' + escapeHtml(t.id) + '"' + (canTransfer ? '' : ' disabled') + '>取消</button>';
+      }
+      return '<tr>' +
+        '<td>' + escapeHtml(t.title || t.barcode) + '</td>' +
+        '<td>' + escapeHtml(fromName) + ' → ' + escapeHtml(toName) + '</td>' +
+        '<td>' + escapeHtml(String(t.qty)) + '</td>' +
+        '<td>' + escapeHtml(st) + '</td>' +
+        '<td>' + actions + '</td>' +
+      '</tr>';
+    }).join('');
+
+    var identity = curStaff
+      ? ('已登入：' + escapeHtml(curStaff.name) + '（' + escapeHtml(curStaff.role) + '）')
+      : (staff.length === 0 ? '尚無店員帳號（相容模式：管理員）' : '未登入（唯讀）');
+
+    return '' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+        '<strong>多店／權限</strong>' +
+        '<button data-ms-panel="1" data-ms-act="close">關閉</button>' +
+      '</div>' +
+      '<div style="margin-bottom:8px;">身分：' + identity + '　角色：' + escapeHtml(role) + '</div>' +
+
+      '<fieldset style="margin:0 0 8px;padding:6px;"><legend>目前分店</legend>' +
+        '<select data-ms-panel="1" data-ms-field="currentStore" style="width:100%;">' + storeOpts + '</select>' +
+        '<div style="margin-top:4px;display:flex;gap:4px;">' +
+          '<input data-ms-panel="1" data-ms-field="newStoreName" placeholder="新增分店名稱" style="flex:1;"' + (isAdmin ? '' : ' disabled') + '>' +
+          '<button data-ms-panel="1" data-ms-act="addStore"' + (isAdmin ? '' : ' disabled') + '>新增分店</button>' +
+        '</div>' +
+        (isAdmin ? '' : '<div style="font-size:11px;color:#a00;">僅管理員可新增分店</div>') +
+      '</fieldset>' +
+
+      '<fieldset style="margin:0 0 8px;padding:6px;"><legend>店員登入</legend>' +
+        '<select data-ms-panel="1" data-ms-field="loginStaff" style="width:100%;">' + staffLoginOpts + '</select>' +
+        '<div style="margin-top:4px;display:flex;gap:4px;">' +
+          '<input data-ms-panel="1" data-ms-field="loginPin" type="password" placeholder="PIN" style="flex:1;">' +
+          '<button data-ms-panel="1" data-ms-act="login">登入</button>' +
+          '<button data-ms-panel="1" data-ms-act="logout">登出</button>' +
+        '</div>' +
+      '</fieldset>' +
+
+      '<fieldset style="margin:0 0 8px;padding:6px;"><legend>新增店員</legend>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:4px;">' +
+          '<input data-ms-panel="1" data-ms-field="staffName" placeholder="姓名" style="flex:1 1 80px;"' + (isAdmin ? '' : ' disabled') + '>' +
+          '<select data-ms-panel="1" data-ms-field="staffRole" style="flex:0 0 90px;"' + (isAdmin ? '' : ' disabled') + '>' +
+            '<option value="admin">admin</option>' +
+            '<option value="clerk" selected>clerk</option>' +
+            '<option value="viewer">viewer</option>' +
+          '</select>' +
+          '<input data-ms-panel="1" data-ms-field="staffPin" type="password" placeholder="PIN(4+)" style="flex:1 1 80px;"' + (isAdmin ? '' : ' disabled') + '>' +
+          '<button data-ms-panel="1" data-ms-act="addStaff"' + (isAdmin ? '' : ' disabled') + '>新增</button>' +
+        '</div>' +
+        (isAdmin ? '' : '<div style="font-size:11px;color:#a00;">僅管理員可新增店員</div>') +
+      '</fieldset>' +
+
+      '<fieldset style="margin:0 0 8px;padding:6px;"><legend>建立調撥單</legend>' +
+        '<select data-ms-panel="1" data-ms-field="trBarcode" style="width:100%;">' + prodOpts + '</select>' +
+        '<div style="margin-top:4px;display:flex;gap:4px;">' +
+          '<select data-ms-panel="1" data-ms-field="trFrom" style="flex:1;">' + storeOpts + '</select>' +
+          '<span>→</span>' +
+          '<select data-ms-panel="1" data-ms-field="trTo" style="flex:1;">' + storeOpts + '</select>' +
+        '</div>' +
+        '<div style="margin-top:4px;display:flex;gap:4px;">' +
+          '<input data-ms-panel="1" data-ms-field="trQty" type="number" min="1" step="1" placeholder="數量" style="flex:1;">' +
+          '<button data-ms-panel="1" data-ms-act="createTransfer"' + (canTransfer ? '' : ' disabled') + '>建立</button>' +
+        '</div>' +
+      '</fieldset>' +
+
+      '<fieldset style="margin:0;padding:6px;"><legend>調撥單（最近 20 筆）</legend>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:12px;">' +
+          '<thead><tr><th align="left">書名</th><th align="left">流向</th><th align="left">數量</th><th align="left">狀態</th><th align="left">操作</th></tr></thead>' +
+          '<tbody>' + (transferRows || '<tr><td colspan="5" style="color:#888;">暫無資料</td></tr>') + '</tbody>' +
+        '</table>' +
+      '</fieldset>';
+  }
+
+  function renderPanel(panel) {
+    if (!panel) return;
+    panel.innerHTML = panelHtml();
+    // 面板內元素重繪後重新套用成本守門（僅外部 input 需鎖，面板自身已依角色 disabled）
+    applyCostGuard();
+    bindPanelEvents(panel);
+  }
+
+  function findPanel() {
+    if (!hasDocument()) return null;
+    return global.document.getElementById('twMsPanel');
+  }
+
+  function ensureFloatingButton() {
+    if (!hasDocument()) return;
+    if (global.document.getElementById('twMsFloatBtn')) return;
+    var btn = global.document.createElement('button');
+    btn.id = 'twMsFloatBtn';
+    btn.setAttribute('data-ms-panel', '1');
+    btn.textContent = '多店/權限';
+    btn.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483646;padding:8px 12px;background:#2458a6;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.3);';
+    btn.addEventListener('click', function () {
+      var panel = findPanel();
+      if (!panel) { createPanel(); return; } // 首次建立即顯示，不要立刻被下方 toggle 隱藏（QA 修復）
+      if (panel) {
+        var open = panel.style.display !== 'none';
+        panel.style.display = open ? 'none' : 'block';
+        if (!open) renderPanel(panel);
+      }
+    });
+    (global.document.body || global.document.documentElement).appendChild(btn);
+  }
+
+  function createPanel() {
+    if (!hasDocument()) return null;
+    if (findPanel()) return findPanel();
+    var panel = global.document.createElement('div');
+    panel.id = 'twMsPanel';
+    panel.setAttribute('data-ms-panel', '1');
+    panel.style.cssText = 'position:fixed;right:16px;bottom:64px;z-index:2147483647;width:420px;max-width:calc(100vw - 32px);max-height:70vh;overflow:auto;background:#fff;color:#222;border:1px solid #ccc;border-radius:8px;padding:10px;box-shadow:0 4px 18px rgba(0,0,0,.28);font-size:13px;display:block;';
+    (global.document.body || global.document.documentElement).appendChild(panel);
+    renderPanel(panel);
+    return panel;
+  }
+
+  function bindPanelEvents(panel) {
+    // 委派：使用 onchange/onclick 綁在面板上（重繪時重綁，先清除舊的）
+    panel.onchange = function (ev) {
+      var el = ev.target;
+      if (!el || !el.getAttribute) return;
+      var field = el.getAttribute('data-ms-field');
+      if (field === 'currentStore') {
+        var r = setCurrentStore(el.value);
+        if (r.ok) showMessage('已切換分店');
+        renderPanel(panel);
+      }
+    };
+    panel.onclick = function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('button[data-ms-act]') : null;
+      if (!btn) return;
+      var act = btn.getAttribute('data-ms-act');
+      var id = btn.getAttribute('data-id');
+      function val(f) {
+        var el = panel.querySelector('[data-ms-field="' + f + '"]');
+        return el ? el.value : '';
+      }
+      if (act === 'close') {
+        panel.style.display = 'none';
+      } else if (act === 'addStore') {
+        if (!can(getCurrentRole(), 'manageStores')) { showMessage('僅管理員可新增分店'); return; }
+        var name = val('newStoreName');
+        var res = addStore(name);
+        showMessage(res.ok ? '已新增分店：' + res.store.name : res.error);
+        renderPanel(panel);
+      } else if (act === 'login') {
+        var sid = val('loginStaff');
+        var pin = val('loginPin');
+        if (!sid) { showMessage('請選擇店員'); return; }
+        loginStaff(sid, pin).then(function (r) {
+          showMessage(r.ok ? '登入成功' : r.error);
+          applyCostGuard();
+          renderPanel(panel);
+        });
+      } else if (act === 'logout') {
+        logoutStaff();
+        showMessage('已登出');
+        applyCostGuard();
+        renderPanel(panel);
+      } else if (act === 'addStaff') {
+        if (!can(getCurrentRole(), 'manageStaff')) { showMessage('僅管理員可新增店員'); return; }
+        var nm = val('staffName'), rl = val('staffRole'), pn = val('staffPin');
+        addStaff({ name: nm, role: rl, pin: pn }).then(function (r) {
+          showMessage(r.ok ? '已新增店員：' + r.staff.name + '（' + r.staff.role + '）' : r.error);
+          renderPanel(panel);
+        });
+      } else if (act === 'createTransfer' || act === 'ship' || act === 'receive' || act === 'cancel') {
+        if (!can(getCurrentRole(), 'transfer')) { showMessage('目前角色（' + getCurrentRole() + '）不可執行調撥'); return; }
+        if (act === 'createTransfer') {
+        var cur = getCurrentStaff();
+        var r2 = createTransfer({
+          barcode: val('trBarcode'),
+          fromStoreId: val('trFrom'),
+          toStoreId: val('trTo'),
+          qty: parseInt(val('trQty'), 10),
+          by: cur ? cur.name : ''
+        });
+        showMessage(r2.ok ? '已建立調撥單' : r2.error);
+        renderPanel(panel);
+        } else if (act === 'ship') {
+        var r3 = shipTransfer(id);
+        showMessage(r3.ok ? '已出庫' : r3.error);
+        renderPanel(panel);
+      } else if (act === 'receive') {
+        var r4 = receiveTransfer(id);
+        showMessage(r4.ok ? '已入庫' : r4.error);
+        renderPanel(panel);
+      } else if (act === 'cancel') {
+        var r5 = cancelTransfer(id);
+        showMessage(r5.ok ? '已取消' : r5.error);
+        renderPanel(panel);
+        }
+      }
+    };
+  }
+
+  function injectClickGuard() {
+    if (!hasDocument() || global.__twMsClickGuardBound) return;
+    global.__twMsClickGuardBound = true;
+    global.document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || typeof t.closest !== 'function') return;
+      var el = t.closest('button,a,input[type=submit],input[type=button]');
+      if (!el) return;
+      if (el.closest && el.closest('#twMsPanel')) return;
+      if (el.getAttribute && el.getAttribute('data-ms-panel')) return;
+      var action = classifyAction(el);
+      var role = getCurrentRole();
+      var dec = guardDecision(role, action);
+      if (!dec.allow) {
+        try { ev.preventDefault(); } catch (e) {}
+        try { ev.stopPropagation(); } catch (e) {}
+        try { ev.stopImmediatePropagation(); } catch (e) {}
+        showMessage(dec.reason);
+      }
+    }, true);
+  }
+
+  function init() {
+    if (!hasDocument()) return { ok: false, error: 'no-document' };
+    ensureStores();
+    migrateCatalog();
+    getCurrentStoreId();
+    if (uiInited && findPanel()) { applyCostGuard(); return { ok: true }; }
+    injectClickGuard();
+    ensureFloatingButton();
+    applyCostGuard();
+    uiInited = true;
+    return { ok: true };
+  }
+
+  /* ---------- 匯出 ---------- */
+  var api = {
+    KEYS: K,
+    setStorage: setStorage,
+    ensureStores: ensureStores,
+    listStores: listStores,
+    addStore: addStore,
+    getCurrentStoreId: getCurrentStoreId,
+    setCurrentStore: setCurrentStore,
+    hashPin: hashPin,
+    addStaff: addStaff,
+    listStaff: listStaff,
+    loginStaff: loginStaff,
+    logoutStaff: logoutStaff,
+    getCurrentStaff: getCurrentStaff,
+    getCurrentRole: getCurrentRole,
+    can: can,
+    classifyAction: classifyAction,
+    guardDecision: guardDecision,
+    ensureStockByStore: ensureStockByStore,
+    reconcileStock: reconcileStock,
+    syncStock: syncStock,
+    getStoreStock: getStoreStock,
+    migrateCatalog: migrateCatalog,
+    createTransfer: createTransfer,
+    shipTransfer: shipTransfer,
+    receiveTransfer: receiveTransfer,
+    cancelTransfer: cancelTransfer,
+    listTransfers: listTransfers,
+    listLedger: listLedger,
+    STATUS_TEXT: STATUS_TEXT,
+    init: init,
+    applyCostGuard: applyCostGuard,
+    escapeHtml: escapeHtml
+  };
+
+  global.TwBookMultiStore = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+
+  /* ---------- 瀏覽器自動啟動 ---------- */
+  if (hasDocument()) {
+    if (global.document.readyState === 'loading') {
+      global.document.addEventListener('DOMContentLoaded', function () { try { init(); } catch (e) {} });
+    } else {
+      try { init(); } catch (e) {}
+    }
+  }
+
+  /* ---------- node 自測 ---------- */
+  if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
+    (async function () {
+      var assert = require('assert');
+      var passed = 0;
+      function ok(name) { passed++; }
+
+      // 注入 mock storage
+      function mockStorage() {
+        var m = Object.create(null);
+        return {
+          getItem: function (k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; },
+          setItem: function (k, v) { m[k] = String(v); },
+          removeItem: function (k) { delete m[k]; },
+          _dump: function () { var o = {}; for (var k in m) o[k] = m[k]; return Object.keys(o).map(function (k) { return k + '=' + o[k]; }).join('|'); }
+        };
+      }
+      var loc = mockStorage(), ses = mockStorage();
+      setStorage(loc, ses);
+
+      // 1. 分店
+      var st = ensureStores();
+      assert.strictEqual(st.length, 1);
+      assert.strictEqual(st[0].id, 'main');
+      assert.strictEqual(st[0].name, '總店');
+      ok('ensureStores');
+      var a1 = addStore('板橋店');
+      assert.strictEqual(a1.ok, true);
+      assert.ok(/^ST/.test(a1.store.id));
+      var a2 = addStore('板橋店');
+      assert.strictEqual(a2.ok, false);
+      assert.ok(a2.error.indexOf('同名') >= 0);
+      var a3 = addStore('   ');
+      assert.strictEqual(a3.ok, false);
+      ok('addStore/重名擋下');
+      assert.strictEqual(setCurrentStore(a1.store.id).ok, true);
+      assert.strictEqual(getCurrentStoreId(), a1.store.id);
+      assert.strictEqual(setCurrentStore('NOT_EXIST').ok, false);
+      assert.strictEqual(getCurrentStoreId(), a1.store.id);
+      ok('setCurrentStore');
+
+      // 2. 店員與 PIN
+      var r1 = await addStaff({ name: '阿明', role: 'clerk', pin: '1234' });
+      assert.strictEqual(r1.ok, true);
+      assert.strictEqual(r1.staff.role, 'admin'); // 第一位強制 admin
+      ok('第一位強制 admin');
+      assert.ok(loc._dump().indexOf('1234') < 0, 'PIN 明文不得出現於 localStorage');
+      assert.ok(loc._dump().indexOf('pinHash') >= 0);
+      ok('PIN 明文不外洩');
+      var r2 = await addStaff({ name: '小美', role: 'clerk', pin: '5678' });
+      assert.strictEqual(r2.ok, true);
+      assert.strictEqual(r2.staff.role, 'clerk');
+      var dup = await addStaff({ name: '小美', role: 'viewer', pin: '0000' });
+      assert.strictEqual(dup.ok, false);
+      var badPin = await addStaff({ name: '小王', role: 'clerk', pin: '12' });
+      assert.strictEqual(badPin.ok, false);
+      var badRole = await addStaff({ name: '小李', role: 'boss', pin: '1234' });
+      assert.strictEqual(badRole.ok, false);
+      ok('addStaff 驗證');
+      var listed = listStaff();
+      listed.forEach(function (s) { assert.strictEqual(s.pinHash, undefined); });
+      ok('listStaff 剝除 pinHash');
+
+      assert.strictEqual(getCurrentRole(), 'viewer'); // 有帳號未登入
+      var lBad = await loginStaff(r2.staff.id, '0000');
+      assert.strictEqual(lBad.ok, false);
+      var lGood = await loginStaff(r2.staff.id, '5678');
+      assert.strictEqual(lGood.ok, true);
+      assert.strictEqual(getCurrentRole(), 'clerk');
+      assert.strictEqual(ses.getItem(K.LEGACY_ROLE), 'staff');
+      assert.ok(ses.getItem(K.CURRENT_STAFF));
+      ok('loginStaff');
+      logoutStaff();
+      assert.strictEqual(getCurrentRole(), 'viewer');
+      assert.strictEqual(ses.getItem(K.CURRENT_STAFF), null);
+      ok('logoutStaff 後為 viewer');
+
+      // 3. 權限矩陣
+      assert.strictEqual(can('clerk', 'delete'), false);
+      assert.strictEqual(can('clerk', 'editCost'), false);
+      assert.strictEqual(can('clerk', 'import'), false);
+      assert.strictEqual(can('clerk', 'restore'), false);
+      assert.strictEqual(can('clerk', 'sell'), true);
+      assert.strictEqual(can('clerk', 'transfer'), true);
+      assert.strictEqual(can('clerk', 'mutate'), true);
+      assert.strictEqual(can('viewer', 'view'), true);
+      assert.strictEqual(can('viewer', 'mutate'), false);
+      assert.strictEqual(can('viewer', 'sell'), false);
+      assert.strictEqual(can('admin', 'delete'), true);
+      assert.strictEqual(guardDecision('viewer', null).allow, true);
+      assert.strictEqual(guardDecision('viewer', 'mutate').allow, false);
+      assert.ok(guardDecision('viewer', 'mutate').reason.indexOf('viewer') >= 0);
+      ok('can/guardDecision');
+
+      function fake(text, ds) {
+        return { dataset: ds || {}, textContent: text, getAttribute: function () { return null; } };
+      }
+      assert.strictEqual(classifyAction(fake('刪除商品')), 'delete');
+      assert.strictEqual(classifyAction(fake('匯入還原')), 'restore');
+      assert.strictEqual(classifyAction(fake('匯入資料')), 'import');
+      assert.strictEqual(classifyAction(fake('匯出報表')), 'export');
+      assert.strictEqual(classifyAction(fake('修改成本')), 'editCost');
+      assert.strictEqual(classifyAction(fake('結帳')), 'mutate');
+      assert.strictEqual(classifyAction(fake('查詢')), null);
+      assert.strictEqual(classifyAction(fake('', { perm: 'cost' })), 'editCost');
+      assert.strictEqual(classifyAction(fake('', { action: 'delete' })), 'delete');
+      ok('classifyAction');
+
+      // 4. 分店庫存 + migrate
+      var cat = {};
+      cat['9786269316106'] = { title: '測試書', stock: 10, cost: 300 };
+      saveJSON(localStore, K.CATALOG, cat);
+      var mg = migrateCatalog();
+      assert.strictEqual(mg.ok, true);
+      assert.strictEqual(mg.count, 1);
+      var c2 = loadCatalog();
+      var prod = c2['9786269316106'];
+      var sum = 0;
+      for (var kk in prod.stockByStore) sum += prod.stockByStore[kk];
+      assert.strictEqual(sum, 10);
+      assert.strictEqual(prod.stock, 10);
+      assert.strictEqual(getStoreStock(prod, 'main'), 10);
+      ok('migrateCatalog/stockByStore');
+
+      // 5. 調撥流程
+      var branchId = a1.store.id;
+      var over = createTransfer({ barcode: '9786269316106', fromStoreId: 'main', toStoreId: branchId, qty: 99 });
+      assert.strictEqual(over.ok, false);
+      assert.ok(over.error.indexOf('庫存不足') >= 0);
+      ok('超量擋下');
+
+      var t1 = createTransfer({ barcode: '9786269316106', fromStoreId: 'main', toStoreId: branchId, qty: 4, by: '阿明' });
+      assert.strictEqual(t1.ok, true);
+      assert.strictEqual(t1.transfer.status, 'pending');
+      // 建立後尚未扣庫存
+      var c3 = loadCatalog();
+      assert.strictEqual(getStoreStock(c3['9786269316106'], 'main'), 10);
+      var sh = shipTransfer(t1.transfer.id);
+      assert.strictEqual(sh.ok, true);
+      var c4 = loadCatalog();
+      var p4 = c4['9786269316106'];
+      assert.strictEqual(getStoreStock(p4, 'main'), 6);
+      assert.strictEqual(getStoreStock(p4, branchId), 0);
+      assert.strictEqual(p4.stock, 6); // 在途 4 不計入現貨，總現貨 6
+      ok('ship 後來源 6、目的 0');
+      var rc = receiveTransfer(t1.transfer.id);
+      assert.strictEqual(rc.ok, true);
+      var c5 = loadCatalog();
+      var p5 = c5['9786269316106'];
+      assert.strictEqual(getStoreStock(p5, branchId), 4);
+      assert.strictEqual(getStoreStock(p5, 'main'), 6);
+      assert.strictEqual(p5.stock, 10);
+      ok('receive 後總和守恆 10');
+
+      // 第二筆：ship 後 cancel 回補
+      var t2 = createTransfer({ barcode: '9786269316106', fromStoreId: 'main', toStoreId: branchId, qty: 2 });
+      assert.strictEqual(t2.ok, true);
+      assert.strictEqual(shipTransfer(t2.transfer.id).ok, true);
+      var c6 = loadCatalog();
+      assert.strictEqual(getStoreStock(c6['9786269316106'], 'main'), 4);
+      var cn = cancelTransfer(t2.transfer.id);
+      assert.strictEqual(cn.ok, true);
+      var c7 = loadCatalog();
+      assert.strictEqual(getStoreStock(c7['9786269316106'], 'main'), 6);
+      assert.strictEqual(c7['9786269316106'].stock, 10);
+      ok('shipped 取消回補、總和守恆');
+
+      var lg = listLedger();
+      var hasOut = lg.some(function (e) { return e.type === 'transfer-out'; });
+      var hasIn = lg.some(function (e) { return e.type === 'transfer-in'; });
+      var hasCancel = lg.some(function (e) { return e.type === 'transfer-cancel'; });
+      assert.ok(hasOut && hasIn && hasCancel);
+      ok('ledger 紀錄');
+      // 錯誤狀態擋下
+      assert.strictEqual(shipTransfer('NOPE').ok, false);
+      assert.strictEqual(receiveTransfer(t2.transfer.id).ok, false); // cancelled
+      assert.strictEqual(cancelTransfer(t2.transfer.id).ok, false);
+      ok('錯誤狀態擋下');
+
+      // QA: 銷售只扣 stock（10->8）後 migrate 對帳歸目前分店，不得復活已售庫存
+      setCurrentStore('main');
+      var c8 = loadCatalog();
+      c8['9786269316106'].stock = 8; // main 6 + branch 4 = 10，模擬本店售出 2
+      saveJSON(localStore, K.CATALOG, c8);
+      migrateCatalog();
+      var c9 = loadCatalog();
+      assert.strictEqual(c9['9786269316106'].stock, 8);
+      assert.strictEqual(getStoreStock(c9['9786269316106'], 'main'), 4);
+      assert.strictEqual(getStoreStock(c9['9786269316106'], branchId), 4);
+      ok('銷售對帳不復活庫存');
+      // QA: 登出後舊角色鍵同步 staff，舊守門不預設 admin
+      var lAdmin = await loginStaff(r1.staff.id, '1234');
+      assert.strictEqual(lAdmin.ok, true);
+      assert.strictEqual(ses.getItem(K.LEGACY_ROLE), 'admin');
+      logoutStaff();
+      assert.strictEqual(ses.getItem(K.LEGACY_ROLE), 'staff');
+      assert.strictEqual(getCurrentRole(), 'viewer');
+      ok('登出同步舊角色鍵');
+
+      console.log('next-multistore self-test PASS (' + passed + ' checks)');
+    })().catch(function (err) {
+      console.error('next-multistore self-test FAIL:', err && err.stack || err);
+      throw err;
+    });
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));
+
+</script>
 </body></html>
