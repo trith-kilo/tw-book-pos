@@ -8,10 +8,10 @@
  * 用途：提供前端離線優先架構的雲端同步骨幹，包含設定驗證、衝突解析、
  *       推送/拉取快照、佇列重送等功能。
  *
- * 誠實狀態聲明：
- *   - 未設定 Supabase 連線參數 = 未上線，絕不可對外宣稱已上線。
- *   - 已設定但未經 testConnection 驗證 = 不可宣稱在線。
- *   - 只有 testConnection 成功後才可標記 online。
+ * 狀態（2026-12-18 更新）：Supabase 專案 knowder-pos 已建，表 tw_book_pos_sync
+ *   已建、RLS 僅 authenticated。預設填入 Project URL + publishable key（可改）。
+ *   店用帳號待建；同步需先經 supabase-sync.js 登入（Bearer access_token），
+ *   未登入擋下。未經 testConnection 驗證不可宣稱在線。
  *
  * 安全警告：
  *   - 本模組只可存放 anon / publishable key。
@@ -36,9 +36,10 @@
  *      CREATE POLICY "Allow anon upsert" ON tw_book_pos_sync FOR INSERT WITH CHECK (true);
  *      CREATE POLICY "Allow anon update" ON tw_book_pos_sync FOR UPDATE USING (true);
  *   ⚠️ 上述 USING(true) 範例等於任何人可讀寫，僅供骨架驗證；
- *      放入真實營業資料前必須改為登入驗證（Supabase Auth）+ 依使用者限制的 policy。
+ *      實際專案已改為登入限定 policy（authenticated select/insert/update，無 delete）。
  *
- * 尚未串接：admin.html / index.html（需手動整合）。
+ * 已串接：admin/index/shop/mobile 內嵌 supabase-sync.js 登入/同步面板；
+ *   本模組供 admin 後端分頁使用，帶 access_token 同步。
  */
 
 ;(function (root, factory) {
@@ -52,7 +53,13 @@
   // ─── 常數 ────────────────────────────────────────────────────────────────
   var CONFIG_KEY = 'twBookPosBackendConfigV1';
   var QUEUE_KEY = 'twBookPosBackendQueueV1';
+  var SESSION_KEY = 'twBookPosSupabaseSessionV1';
   var SYNC_TABLE = 'tw_book_pos_sync';
+  var DEFAULT_CONFIG = {
+    url: 'https://zkwrlapmsjbdsfyslvab.supabase.co',
+    anonKey: 'sb_publishable_6Uu7XIlxfzE_euftKu8CAw_nRAAbSae'
+  };
+  var EXCLUDE_SYNC_KEYS = [SESSION_KEY, CONFIG_KEY, QUEUE_KEY];
 
   // ─── 工具函式 ────────────────────────────────────────────────────────────
 
@@ -215,16 +222,17 @@
   }
 
   /**
-   * 載入設定，壞 JSON 回 null。
+   * 載入設定；未儲存或壞 JSON 時回預設（knowder-pos，可改）。
    */
   function loadConfig(storage) {
-    var raw = storage.getItem(CONFIG_KEY);
-    if (!raw) return null;
     try {
-      return JSON.parse(raw);
-    } catch (e) {
-      return null;
-    }
+      var raw = storage.getItem(CONFIG_KEY);
+      if (raw) {
+        var cfg = JSON.parse(raw);
+        if (cfg && cfg.url && cfg.anonKey) return cfg;
+      }
+    } catch (e) { /* 用預設 */ }
+    return { url: DEFAULT_CONFIG.url, anonKey: DEFAULT_CONFIG.anonKey };
   }
 
   /**
@@ -361,8 +369,20 @@
    */
   function createBackendClient(options) {
     options = options || {};
-    var url = (options.url || '').replace(/\/+$/, '');
-    var anonKey = options.anonKey || '';
+    var storedCfg = (!options.url && options.storage) ? loadConfig(options.storage) : null;
+    var url = (options.url || (storedCfg && storedCfg.url) || '').replace(/\/+$/, '');
+    var anonKey = options.anonKey || (storedCfg && storedCfg.anonKey) || '';
+    var requireAuth = !!options.requireAuth;
+    function accessToken() {
+      var t = typeof options.accessToken === 'function' ? options.accessToken() : options.accessToken;
+      return t || null;
+    }
+    function authBlock() {
+      if (requireAuth && !accessToken()) {
+        return { ok: false, reason: 'not_logged_in', message: '請先登入店用帳號再同步' };
+      }
+      return null;
+    }
     var fetchImpl = options.fetchImpl || (typeof globalThis !== 'undefined' && globalThis.fetch) || null;
     var storage = options.storage || createMemoryStorage();
     var deviceId = options.deviceId || 'unknown';
@@ -383,7 +403,7 @@
     function _authHeaders() {
       return {
         'apikey': anonKey,
-        'Authorization': 'Bearer ' + anonKey,
+        'Authorization': 'Bearer ' + (accessToken() || anonKey),
         'Accept': 'application/json'
       };
     }
@@ -391,7 +411,7 @@
     function _filterStore(store) {
       var filtered = {};
       Object.keys(store || {}).forEach(function (k) {
-        if (k.startsWith('twBookPos')) {
+        if (k.startsWith('twBookPos') && EXCLUDE_SYNC_KEYS.indexOf(k) === -1) {
           filtered[k] = typeof store[k] === 'string' ? store[k] : JSON.stringify(store[k]);
         }
       });
@@ -495,6 +515,8 @@
 
     async function pushSnapshot(store, opts) {
       opts = opts || {};
+      var blocked = authBlock();
+      if (blocked) return blocked;
       var v = _validate();
       if (!v.ok) {
         return { ok: false, errors: v.errors };
@@ -557,6 +579,8 @@
     }
 
     async function pullSnapshot() {
+      var blocked = authBlock();
+      if (blocked) return blocked;
       var v = _validate();
       if (!v.ok) {
         return { ok: false, errors: v.errors };
@@ -578,7 +602,7 @@
           if (!Array.isArray(rows)) rows = [];
           var store = {};
           rows.forEach(function (row) {
-            if (row.id && row.id.startsWith('twBookPos') && row.payload && row.payload.value !== undefined) {
+            if (row.id && row.id.startsWith('twBookPos') && EXCLUDE_SYNC_KEYS.indexOf(row.id) === -1 && row.payload && row.payload.value !== undefined) {
               store[row.id] = row.payload.value;
             }
           });
@@ -701,6 +725,8 @@
   var exports = {
     CONFIG_KEY: CONFIG_KEY,
     QUEUE_KEY: QUEUE_KEY,
+    SESSION_KEY: SESSION_KEY,
+    DEFAULT_CONFIG: DEFAULT_CONFIG,
     SYNC_TABLE: SYNC_TABLE,
     decodeJwtPayload: decodeJwtPayload,
     validateSupabaseConfig: validateSupabaseConfig,
@@ -758,9 +784,9 @@
       assert.strictEqual(st.getItem(CONFIG_KEY), null);
       assert.strictEqual(saveConfig(st, { url: URL_OK, anonKey: ANON }).ok, true);
       assert.strictEqual(loadConfig(st).url, URL_OK);
-      clearConfig(st); assert.strictEqual(loadConfig(st), null);
-      st.setItem(CONFIG_KEY, '{壞JSON'); assert.strictEqual(loadConfig(st), null);
-      pass('saveConfig 拒存 service_role、load/clear/壞 JSON');
+      clearConfig(st); assert.strictEqual(loadConfig(st).url, DEFAULT_CONFIG.url);
+      st.setItem(CONFIG_KEY, '{壞JSON'); assert.strictEqual(loadConfig(st).url, DEFAULT_CONFIG.url);
+      pass('saveConfig 拒存 service_role、load 預設/clear/壞 JSON 回預設');
 
       // 5 maskKey
       assert.strictEqual(maskKey('abcdefgh1234'), 'abcd***1234');
@@ -904,6 +930,25 @@
       assert.strictEqual(rs2.conflicts.length, 1);
       assert.strictEqual(rs2.store.twBookPosCatalogV1, 'local');
       pass('sync 整合 lww push / manual 衝突不 push');
+
+      // 14 requireAuth：未登入擋 push/pull 不發 fetch；帶 access_token 用 Bearer token
+      var authCalls = [];
+      var c8 = createBackendClient({ storage: createMemoryStorage(), requireAuth: true,
+        accessToken: function () { return null; },
+        fetchImpl: async function (u, o) { authCalls.push(o); return { ok: true, status: 201 }; } });
+      var rb = await c8.pushSnapshot({ twBookPosCatalogV1: '{}' });
+      assert.strictEqual(rb.ok, false); assert.strictEqual(rb.message, '請先登入店用帳號再同步');
+      assert.strictEqual((await c8.pullSnapshot()).ok, false);
+      assert.strictEqual(authCalls.length, 0);
+      assert.strictEqual(c8.status().configured, true); // 預設設定已填
+      var c9 = createBackendClient({ storage: createMemoryStorage(), requireAuth: true,
+        accessToken: 'USER_TOKEN',
+        fetchImpl: async function (u, o) { authCalls.push(o); return { ok: true, status: 201 }; } });
+      assert.strictEqual((await c9.pushSnapshot({ twBookPosCatalogV1: '{}', twBookPosSupabaseSessionV1: 'secret' })).ok, true);
+      assert.strictEqual(authCalls[0].headers.Authorization, 'Bearer USER_TOKEN');
+      assert.strictEqual(authCalls[0].headers.apikey, DEFAULT_CONFIG.anonKey);
+      assert.strictEqual(authCalls[0].body.indexOf('twBookPosSupabaseSessionV1'), -1);
+      pass('requireAuth 未登入擋同步、Bearer access_token、session 不上傳');
 
       console.log('ALL PASS (' + n + ')');
     })().catch(function (e) { console.error('SELF-TEST FAILED:', e); process.exit(1); });

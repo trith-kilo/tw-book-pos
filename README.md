@@ -117,7 +117,7 @@ print(POS.daily_summary(pos))
 - 詳見 OVERNIGHT-LOG.md（含誠實限制與作者分工）。
 
 ## 下一階段（2026-12-18，NEXT-PHASE-SPEC.md）
-1. 真後端骨架：後台「後端/AI/匯入」分頁 Supabase 設定/連線測試/同步上傳下載、離線佇列（next-backend.js，👹 NVIDIA Qwen4）。誠實限制：未正式開通，需 Jesus 帳號建專案、建表、RLS；service_role 拒存前端。
+1. 真後端：Supabase 專案 knowder-pos 已建（表 tw_book_pos_sync、RLS 僅登入者）。admin/index/shop/mobile 右下角「☁️ 雲端同步」面板預設填入 Project URL + publishable key（可改），Supabase Auth email/password 登入、session 保存、登出、未登入擋同步、上傳下載帶 apikey + Bearer access_token（supabase-sync.js，QQK+🐧QQ團分工見檔頭；next-backend.js 同步更新）。誠實限制：店用帳號待建，未登入不能同步；publishable key 為前端公開 key，secret/service_role 絕不入前端。
 2. AI 客服與推薦：本機規則版（next-ai.js，🦁 OP獅團 glm 429 改 super-vl 代打），後台與 shop.html 客服小工具，不需 key、非真 LLM。
 3. 手機版 mobile.html：掃碼盤點/行動收銀/查庫存（next-mobile.js，🐧 QQ團 hy4flash-free），相機掃碼需瀏覽器支援。
 4. 實際資料匯入：templates/ 三份 CSV 範本，後台預覽驗證後匯入庫存/供應商/客戶（next-import.js，🐧 QQ團）。
