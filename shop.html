@@ -1,8 +1,86 @@
 <!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>知識達文化網路書店</title><style>body{font-family:system-ui,sans-serif;margin:0;background:#f6f7fb}header{background:#1e3a8a;color:#fff;padding:20px}main{max-width:1100px;margin:auto;padding:16px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}.card{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 4px #0002}.card img{width:100%;height:200px;object-fit:contain}button{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer}input,textarea,select{width:100%;padding:8px;margin:4px 0 10px;box-sizing:border-box}.cart{background:#fff;border-radius:12px;padding:16px;margin-top:18px}</style><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1e3a8a"><link rel="icon" href="icon-192.png"></head>
-<body><header><h1>知識達文化網路書店</h1><p>國考・地政學霸筆記書</p></header><main>
-<input id="q" placeholder="搜尋書名或 ISBN">
+<title>知識達網路書城｜依老師找書（公職・證照考用書）</title><style>
+:root{--teal:#0e9f8a;--teal-d:#0b7d6c;--yellow:#ffc61a;--coral:#ff5a5f;--ink:#223;--mut:#778;--bg:#f4f7f6}
+*{box-sizing:border-box}body{font-family:"Noto Sans TC",system-ui,sans-serif;margin:0;background:var(--bg);color:var(--ink)}
+.announce{background:var(--teal);color:#fff;text-align:center;padding:8px 40px 8px 12px;font-size:14px;position:relative}
+.announce button{position:absolute;right:8px;top:4px;background:none;color:#fff;font-size:16px;padding:2px 8px}
+header.top{background:#fff;padding:14px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;max-width:1180px;margin:auto}
+.logo{line-height:1.1}.logo b{font-size:26px;color:var(--teal-d)}.logo span{display:block;font-size:13px;color:var(--mut);letter-spacing:2px}
+.searchbar{flex:1;min-width:260px;display:flex;border:2px solid var(--teal);border-radius:999px;overflow:hidden;background:#fff}
+.searchbar select{border:0;background:#eef7f5;padding:10px;width:auto;margin:0}
+.searchbar input{flex:1;border:0;padding:10px 14px;margin:0;outline:none;width:auto}
+.searchbar button{border-radius:0;background:var(--teal);padding:10px 22px}
+.topicons a{display:inline-flex;flex-direction:column;align-items:center;font-size:12px;color:var(--ink);text-decoration:none;margin-left:10px}
+.topicons i{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:20px;background:var(--yellow)}
+.topicons a:last-child i{background:#dbeafe}
+nav.main{background:#fff;border-top:1px solid #e5ecea;border-bottom:1px solid #e5ecea}
+nav.main .in{max-width:1180px;margin:auto;display:flex;gap:6px;flex-wrap:wrap;padding:6px 12px}
+nav.main button{background:none;color:var(--ink);padding:8px 14px;border-radius:999px;font-size:15px}
+nav.main button.on{background:var(--teal);color:#fff}
+.badge{background:var(--coral);color:#fff;border-radius:999px;font-size:11px;padding:1px 7px;margin-left:4px;vertical-align:2px}
+main{max-width:1180px;margin:auto;padding:16px}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:6px 0 20px}
+.hero .hcard{border-radius:22px;padding:26px;position:relative;overflow:hidden;min-height:150px}
+.hero .teal{background:linear-gradient(120deg,var(--teal),#35c3ab);color:#fff}
+.hero .yel{background:linear-gradient(120deg,var(--yellow),#ffd95e)}
+.hero h2{margin:0 0 8px;font-size:28px}.hero .tag{background:#ffffff55;border-radius:999px;padding:3px 12px;font-size:13px;margin-right:6px}
+.hero .deco{position:absolute;right:-30px;top:-30px;width:150px;height:150px;border-radius:50%;background:#ffffff33}
+h2.sec{font-size:24px;margin:22px 0 4px}h2.sec:before{content:"";display:inline-block;width:6px;height:22px;background:var(--teal);border-radius:3px;margin-right:8px;vertical-align:-3px}
+.sub{color:var(--mut);margin:0 0 12px}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.quick button{background:#fff;color:var(--ink);border-radius:16px;padding:16px;text-align:left;box-shadow:0 1px 4px #0001;font-size:16px}
+.quick button small{display:block;color:var(--mut);margin-top:4px;font-size:13px}
+.quick .ic{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:12px;background:#e6f5f2;font-size:20px;margin-bottom:8px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.tabs button{background:#fff;color:var(--ink);border:1px solid #d8e2df;border-radius:999px;padding:7px 16px}
+.tabs button.on{background:var(--teal);color:#fff;border-color:var(--teal)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chips button{background:#eef7f5;color:var(--teal-d);border-radius:999px;padding:5px 12px;font-size:13px}
+.chips button.on{background:var(--yellow);color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.card{background:#fff;border-radius:16px;padding:14px;box-shadow:0 1px 4px #0001;display:flex;flex-direction:column}
+.card img{width:100%;height:210px;object-fit:contain}
+.card h3{margin:8px 0 4px;font-size:16px}
+.card .meta{color:var(--mut);font-size:13px;margin:2px 0}
+.pill{display:inline-block;background:#e6f5f2;color:var(--teal-d);border-radius:999px;padding:2px 10px;font-size:12px;margin-right:4px}
+.pill.y{background:#fff3cf;color:#8a6400}
+.price{margin-top:auto}.price b{color:var(--coral);font-size:20px}.price s{color:var(--mut);margin-left:6px}
+button{background:var(--teal);color:#fff;border:0;border-radius:10px;padding:9px 16px;cursor:pointer}
+button:disabled{background:#bbb}
+.card .add{width:100%;margin-top:8px}
+.authorbtn{background:none;color:var(--teal-d);padding:0;font-size:14px}
+.teachers{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.tcard{background:#fff;border-radius:16px;padding:16px;box-shadow:0 1px 4px #0001}
+.tcard b{font-size:18px}.tcard p{color:var(--mut);font-size:13px}
+.cart{background:#fff;border-radius:18px;padding:20px;margin-top:24px;box-shadow:0 1px 4px #0001}
+input,textarea,select{width:100%;padding:9px;margin:4px 0 10px;box-sizing:border-box;border:1px solid #d8e2df;border-radius:10px}
+footer{background:#fff;margin-top:30px;padding:24px 16px;color:var(--mut);font-size:14px}
+footer .in{max-width:1180px;margin:auto}
+.linefab{position:fixed;right:16px;bottom:86px;background:var(--yellow);color:var(--ink);border-radius:999px;padding:12px 20px;font-weight:700;box-shadow:0 4px 14px #0003;z-index:50}
+@media(max-width:760px){.hero{grid-template-columns:1fr}.quick{grid-template-columns:repeat(2,1fr)}.searchbar{order:3;flex-basis:100%}}
+</style><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0e9f8a"><link rel="icon" href="icon-192.png"></head>
+<body>
+<div class="announce" id="announce">收錄 24 本公職／證照名師用書｜定價 95 折起｜LINE 找書小幫手同步找書<button id="announceX" aria-label="關閉公告">✕</button></div>
+<header class="top"><div class="logo"><b>知識達</b><span>MBA 網路書城</span></div>
+<div class="searchbar"><select id="qScope"><option value="all">找老師＋找書</option><option value="teacher">找老師</option><option value="book">找書</option></select><input id="q" placeholder="輸入老師姓名、書名、書系或品號…"><button id="qBtn">搜尋</button></div>
+<div class="topicons"><a href="admin.html"><i>⚙️</i>後台管理</a><a href="#lineHelp"><i>💬</i>LINE 找書</a></div></header>
+<nav class="main"><div class="in" id="mainNav">
+<button data-nav="all" class="on">全部書目<span class="badge">24本</span></button>
+<button data-nav="高普考">公職考用書</button><button data-nav="不動產經紀人">證照考用書</button>
+<button data-nav="teacher">依老師分組<span class="badge">19位</span></button>
+<a href="#lineHelp" style="align-self:center;color:var(--teal-d)">LINE 找書</a><a href="admin.html" style="align-self:center;color:var(--teal-d)">後台管理</a>
+</div></nav>
+<main>
+<section class="hero"><div class="hcard teal"><div class="deco"></div><h2>📖 名師著作總覽</h2><p><span class="tag">19 位名師</span><span class="tag">24 本考用書</span></p><p>依老師找書，公職・證照一次到位</p></div>
+<div class="hcard yel" id="lineHelp"><div class="deco"></div><h2>💬 LINE 找書小幫手</h2><p><span class="tag">找書諮詢</span><span class="tag">書卡推薦</span></p><p>點右下角黃色按鈕，用 AI 客服查書與庫存</p></div></section>
+<h2 class="sec">快速找書</h2><p class="sub">3 大考試 × 4 大書系，一點即套用篩選</p>
+<div class="quick"><button data-quick="高普考"><span class="ic">🏛️</span><br>高普考<small>行政・公共・政治</small></button><button data-quick="不動產經紀人"><span class="ic">🏠</span><br>不動產經紀人<small>經紀・估價・信託</small></button><button data-quick="地政士"><span class="ic">🗺️</span><br>地政士<small>土地・民法・登記</small></button><button data-quick="圖說關聯記憶"><span class="ic">🧠</span><br>圖說關聯記憶<small>圖像記憶書系</small></button><button data-quick="狂作題本"><span class="ic">✏️</span><br>狂作題本<small>大量刷題</small></button><button data-quick="決戰30天"><span class="ic">⏱️</span><br>決戰30天<small>考前衝刺</small></button><button data-quick="學霸筆記書"><span class="ic">📚</span><br>學霸筆記書<small>重點筆記</small></button><button data-quick="全部書目"><span class="ic">🔎</span><br>全部書目<small>24 本一次看</small></button></div>
+<h2 class="sec">精選書展</h2><p class="sub" id="foundCount">找到 24 本書</p>
+<div class="tabs" id="examTabs"><button data-exam="all" class="on">全部</button><button data-exam="高普考">高普考</button><button data-exam="不動產經紀人">不動產經紀人</button><button data-exam="地政士">地政士</button><button data-exam="teacher">依老師分組</button></div>
+<div class="chips" id="teacherChips"></div>
 <div class="grid" id="grid"></div>
+<h2 class="sec">19 位合作名師精選</h2><p class="sub">點老師看他的著作</p>
+<div class="teachers" id="teacherGrid"></div>
 <section class="cart"><h2>購物車</h2><div id="cartList">尚無商品</div><p id="cartTotal"></p>
 <h2>下單</h2><label>姓名*<input id="fName"></label><label>電話*<input id="fPhone"></label>
 <label>Email<input id="fEmail"></label><label>地址<input id="fAddress"></label>
@@ -3883,7 +3961,7 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
    作者: 🐧QQ團 deepseek-v4.1-flash 產出 registerServiceWorker/isStandalone/createInstallPrompt（原樣，
    credit 0）；shouldShowInstall/initPWA/自動初始化/自測由 PM 組裝。
    PM 整合：四頁 <head> 加 <link rel="manifest" href="manifest.webmanifest">
-   <meta name="theme-color" content="#1e3a8a">，</body> 前加 <script src="next-pwa.js"><\/script>
+   <meta name="theme-color" content="#0e9f8a">，</body> 前加 <script src="next-pwa.js"><\/script>
    （本檔會自動註冊 sw.js 並把安裝控制器放 window.NextPWAInstall，UI 按鈕呼叫 promptInstall()）。
    限制：Service Worker 需 https 或 localhost（GitHub Pages 可，file:// 不行）；iOS Safari 無
    beforeinstallprompt，須手動「加入主畫面」。 */
@@ -4238,5 +4316,65 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
       cart[id]=(cart[id]||0)+1;renderCart();}
   });
 }catch(e){if(window.console)console.error('NextShopUx mount failed',e);}})();
+</script>
+<footer><div class="in"><b>知識達 MBA 網路書城</b><p>收錄 24 本公職／證照考用書，資料來源 ec.ibrain.com.tw 知識達書系頁。</p><p><a href="shop.html">前台找書</a>・<a href="admin.html">後台管理</a>・<a href="index.html">櫃檯打單</a></p></div></footer>
+<button class="linefab" id="lineFab">💬 LINE 找書小幫手</button>
+<script>/* MBA design overlay author: PM + QQ dpsV4.1 F (free); advisor qwen3.8-flash reviewed: keep ids/cart/order, no DOM rebuild of cart */
+(function(){
+var META={"9786269316106": {"a": "時旭", "e": "地政士", "s": "學霸筆記書", "list": 650, "d": 0.95, "date": "2026-10-08"}, "9786269316113": {"a": "雅晴", "e": "地政士", "s": "學霸筆記書", "list": 580, "d": 0.95, "date": "2026-09-23"}, "9786269982882": {"a": "卉贏", "e": "不動產經紀人", "s": "決戰30天", "list": 500, "d": 0.95, "date": "2026-04-01"}, "9786269982875": {"a": "楊皓", "e": "不動產經紀人", "s": "決戰30天", "list": 500, "d": 0.95, "date": "2026-03-31"}, "9786269982868": {"a": "瑞奇", "e": "地政士", "s": "學霸筆記書", "list": 550, "d": 0.95, "date": "2026-01-14"}, "9786269982851": {"a": "雅晴", "e": "不動產經紀人", "s": "學霸筆記書", "list": 600, "d": 0.95, "date": "2025-11-27"}, "9786269982837": {"a": "時旭", "e": "地政士", "s": "學霸筆記書", "list": 600, "d": 0.95, "date": "2025-10-14"}, "9786269982844": {"a": "成希", "e": "高普考", "s": "狂作題本", "list": 650, "d": 0.95, "date": "2025-10-07"}, "9786269982820": {"a": "楊飛凡", "e": "不動產經紀人", "s": "學霸筆記書", "list": 550, "d": 0.95, "date": "2025-09-05"}, "9786269982813": {"a": "松阪微晟", "e": "地政士", "s": "學霸筆記書", "list": 600, "d": 0.95, "date": "2025-08-06"}, "9786269870783": {"a": "周尚宇", "e": "不動產經紀人", "s": "狂作題本", "list": 550, "d": 0.95, "date": "2025-06-16"}, "9786269870769": {"a": "時旭", "e": "地政士", "s": "學霸筆記書", "list": 650, "d": 0.9, "date": "2025-05-12"}, "9786269870776": {"a": "舒茲", "e": "高普考", "s": "狂作題本", "list": 500, "d": 0.95, "date": "2025-04-15"}, "9786269870714": {"a": "高維奇", "e": "高普考", "s": "狂作題本", "list": 550, "d": 0.95, "date": "2024-06-24"}, "9786269870707": {"a": "洪郡澤", "e": "高普考", "s": "學霸筆記書", "list": 380, "d": 0.95, "date": "2024-06-01"}, "9786269726691": {"a": "舒宸", "e": "高普考", "s": "狂作題本", "list": 500, "d": 0.95, "date": "2024-06-12"}, "9786269726639": {"a": "周珖", "e": "高普考", "s": "狂作題本", "list": 680, "d": 0.95, "date": "2023-11-30"}, "9786269726608": {"a": "高維奇", "e": "高普考", "s": "圖說關聯記憶", "list": 600, "d": 0.95, "date": "2023-03-27"}, "9789860669190": {"a": "柯龍", "e": "高普考", "s": "學霸筆記書", "list": 680, "d": 0.95, "date": "2023-03-03"}, "9789860669183": {"a": "林敏", "e": "高普考", "s": "學霸筆記書", "list": 450, "d": 0.95, "date": "2022-08-09"}, "9789860669152": {"a": "高維奇", "e": "高普考", "s": "圖說關聯記憶", "list": 400, "d": 0.95, "date": "2022-05-18"}, "9789860669169": {"a": "伊舒曼", "e": "高普考", "s": "圖說關聯記憶", "list": 480, "d": 0.95, "date": "2022-05-09"}, "9789860669138": {"a": "文星", "e": "高普考", "s": "學霸筆記書", "list": 480, "d": 0.95, "date": "2022-01-27"}, "9789860669114": {"a": "于捷", "e": "地政士", "s": "圖說關聯記憶", "list": 450, "d": 0.95, "date": "2021-09-07"}};
+var F={exam:'all',teacher:'',series:''};
+function meta(b){return META[b.id]||{a:b.author||'',e:'',s:'',list:b.price,d:1,date:''};}
+var origRender=window.render;
+window.render=function(){
+ var q=document.getElementById('q').value.trim(),scope=(document.getElementById('qScope')||{}).value||'all';
+ var items=Object.values(catalog).filter(function(b){if(b.type==='magazine')return false;var m=meta(b);
+  if(F.exam!=='all'&&F.exam!=='teacher'&&m.e!==F.exam)return false;
+  if(F.teacher&&m.a!==F.teacher)return false;
+  if(F.series&&m.s!==F.series)return false;
+  if(!q)return true;
+  if(scope==='teacher')return m.a.includes(q);
+  if(scope==='book')return b.title.includes(q)||String(b.id).includes(q)||m.s.includes(q);
+  return b.title.includes(q)||String(b.id).includes(q)||m.a.includes(q)||m.s.includes(q)||m.e.includes(q);});
+ document.getElementById('foundCount').textContent='找到 '+items.length+' 本書';
+ document.getElementById('grid').innerHTML=items.map(function(b){var m=meta(b);var off=m.d<1?Math.round(m.d*100)+'折':'';
+  return '<div class="card">'+(b.cover?'<img loading="lazy" src="'+esc(b.cover)+'" alt="">':'')+
+  '<div><span class="pill">'+esc(m.e)+'</span><span class="pill y">'+esc(m.s)+'</span></div><h3>'+esc(b.title)+'</h3>'+
+  (m.a?'<button class="authorbtn" data-teacher="'+esc(m.a)+'">'+esc(m.a)+' 老師</button>':'')+
+  '<p class="meta">適用：'+esc(m.e)+(m.date?'｜'+esc(m.date.slice(0,7)):'')+'｜品號 '+esc(b.id)+'</p>'+
+  '<p class="price"><b>'+b.price+' 元</b>'+(m.list>b.price?'<s>定價 '+m.list+'</s>':'')+(off?' <span class="badge">'+off+'</span>':'')+'</p>'+
+  '<p class="meta">庫存 '+(b.stock??'-')+'</p><button class="add" data-add="'+esc(b.id)+'" '+(!b.stock?'disabled':'')+'>加入購物車</button></div>';}).join('')||'<p>查無書籍</p>';
+ document.querySelectorAll('[data-add]').forEach(function(btn){btn.onclick=function(){var b=catalog[btn.dataset.add];
+  if(b&&((cart[btn.dataset.add]||0)>=(b.stock||0))){document.getElementById('msg').textContent='已達庫存上限';return;}
+  cart[btn.dataset.add]=(cart[btn.dataset.add]||0)+1;renderCart();};});
+ document.querySelectorAll('[data-teacher]').forEach(function(btn){btn.onclick=function(){setTeacher(btn.dataset.teacher);};});
+ renderCart();};
+function syncUI(){document.querySelectorAll('#examTabs button').forEach(function(b){b.classList.toggle('on',b.dataset.exam===F.exam);});
+ document.querySelectorAll('#mainNav [data-nav]').forEach(function(b){b.classList.toggle('on',b.dataset.nav===F.exam);});
+ document.querySelectorAll('#teacherChips button').forEach(function(b){b.classList.toggle('on',b.dataset.t===F.teacher);});}
+function setTeacher(t){F.teacher=(F.teacher===t?'':t);if(F.teacher)F.exam='teacher';syncUI();render();
+ document.getElementById('grid').scrollIntoView({behavior:'smooth'});}
+var counts={};Object.values(catalog).forEach(function(b){var a=meta(b).a;if(a)counts[a]=(counts[a]||0)+1;});
+document.getElementById('teacherChips').innerHTML=Object.keys(counts).sort().map(function(a){
+ return '<button data-t="'+esc(a)+'">'+esc(a)+' '+counts[a]+'本</button>';}).join('');
+document.querySelectorAll('#teacherChips button').forEach(function(b){b.onclick=function(){setTeacher(b.dataset.t);};});
+document.getElementById('teacherGrid').innerHTML=Object.keys(counts).sort(function(x,y){return counts[y]-counts[x];}).map(function(a){
+ var ex='';Object.values(catalog).forEach(function(b){if(meta(b).a===a&&!ex)ex=meta(b).e;});
+ return '<div class="tcard"><b>'+esc(a)+' 老師</b><p>'+counts[a]+' 本著作｜'+esc(ex)+'</p><button data-tg="'+esc(a)+'">查看全部 →</button></div>';}).join('');
+document.querySelectorAll('[data-tg]').forEach(function(b){b.onclick=function(){setTeacher(b.dataset.tg);};});
+document.querySelectorAll('#examTabs button').forEach(function(b){b.onclick=function(){F.exam=b.dataset.exam;if(F.exam!=='teacher')F.teacher='';F.series='';syncUI();render();};});
+document.querySelectorAll('#mainNav [data-nav]').forEach(function(b){b.onclick=function(){F.exam=b.dataset.nav;if(F.exam!=='teacher')F.teacher='';F.series='';syncUI();render();};});
+document.querySelectorAll('[data-quick]').forEach(function(b){b.onclick=function(){var k=b.dataset.quick;F.teacher='';
+ if(k==='全部書目'){F.exam='all';F.series='';}
+ else if(['高普考','不動產經紀人','地政士'].includes(k)){F.exam=k;F.series='';}
+ else{F.exam='all';F.series=k;}
+ syncUI();render();document.getElementById('grid').scrollIntoView({behavior:'smooth'});};});
+document.getElementById('q').oninput=window.render;
+document.getElementById('qScope').onchange=window.render;
+document.getElementById('qBtn').onclick=window.render;
+document.getElementById('announceX').onclick=function(){document.getElementById('announce').style.display='none';};
+document.getElementById('lineFab').onclick=function(){var ai=document.getElementById('npShopAiQ');
+ if(ai){ai.scrollIntoView({behavior:'smooth'});ai.focus();}else{document.getElementById('lineHelp').scrollIntoView({behavior:'smooth'});}};
+render();
+})();
 </script>
 </body></html>
