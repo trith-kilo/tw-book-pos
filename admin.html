@@ -16533,5 +16533,17 @@ try{if(window.Next11InsightsUI){var d=document.createElement('div');d.id='next11
 try{if(window.Next11IsbnUI){Next11IsbnUI.mount({storage:localStorage,document:document,demoProducts:function(){return demoProducts;}});}}catch(e){}
 try{if(window.Next11PreorderUI){var d2=document.createElement('div');d2.id='next11PreorderPanel';document.body.appendChild(d2);Next11PreorderUI.mount(d2,{storage:localStorage,onNotify:function(ev){try{var k='twBookPosNotifyOutboxV1';var box=[];try{box=JSON.parse(localStorage.getItem(k)||'[]');if(!Array.isArray(box))box=[];}catch(_){box=[];}var key=(ev&&(ev.orderId||ev.id)||'')+':'+(ev&&ev.status||ev&&ev.type||'');if(!box.some(function(x){return x&&x.key===key;})){box.push({key:key,event:ev,at:new Date().toISOString()});localStorage.setItem(k,JSON.stringify(box));}}catch(_){}}});}}catch(e){}
 });</script>
+
+<style>/* NEXT15 後台分頁可捲 + C badge限寬 */
+.page-tabs{overflow-x:auto !important;flex-wrap:nowrap !important;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.page-tabs .tab{flex:none !important;white-space:nowrap}
+#n15TabHint{display:none}
+@media(max-width:640px){#n15TabHint{display:block;font-size:12px;color:#6b7280;margin:-16px 0 12px;text-align:right}
+#realtimeBadge{max-width:44vw !important;white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important}}
+</style>
+<script>/* NEXT15 PM組裝 後台分頁提示 */
+(function(){var t=document.querySelector('.page-tabs');if(!t||document.getElementById('n15TabHint'))return;
+var h=document.createElement('div');h.id='n15TabHint';h.textContent='← 左右滑動分頁 →';t.parentNode.insertBefore(h,t.nextSibling);})();
+</script>
 </body>
 </html>

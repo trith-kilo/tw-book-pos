@@ -7024,5 +7024,29 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
 })();
 </script>
 <script>/* NEXT2 PM glue */document.addEventListener('DOMContentLoaded',function(){try{if(window.TwBookPosDashboard&&TwBookPosDashboard.mountFloatingButton)TwBookPosDashboard.mountFloatingButton();}catch(e){}});</script>
+
+<style>/* NEXT15 A收合功能鈕 B捲動半透明 C badge限寬 */
+#n15Fab{display:none}
+@media(max-width:640px){
+ #n15Fab{display:block;position:fixed;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:9999;border:0;border-radius:999px;padding:12px 16px;font-weight:700;background:#1e3a8a;color:#fff;box-shadow:0 4px 14px #0004;transition:opacity .2s,transform .2s}
+ body:not(.n15-open) #tw-dash-fab,body:not(.n15-open) #twMsFloatBtn,body:not(.n15-open)>button[data-ms-panel],body:not(.n15-open) .linefab,body:not(.n15-open) #lineFab{display:none !important}
+ body.n15-open .linefab,body.n15-open #lineFab,body.n15-open #twMsFloatBtn,body.n15-open>button[data-ms-panel]{bottom:calc(136px + env(safe-area-inset-bottom,0px)) !important}
+ body.n15-open #tw-dash-fab{bottom:calc(182px + env(safe-area-inset-bottom,0px)) !important}
+ #tw-dash-fab,#twMsFloatBtn,.linefab,#lineFab{transition:opacity .2s,transform .2s}
+ body.n15-scrolling #n15Fab,body.n15-scrolling #tw-dash-fab,body.n15-scrolling #twMsFloatBtn,body.n15-scrolling .linefab,body.n15-scrolling #lineFab{opacity:.45;transform:scale(.9)}
+ #realtimeBadge{max-width:44vw !important;white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important}
+ #realtimeBadge+div{max-width:60vw !important}
+}
+@media(max-width:640px) and (prefers-reduced-motion:reduce){#n15Fab,#tw-dash-fab,#twMsFloatBtn,.linefab{transition:none}body.n15-scrolling #n15Fab{transform:none}}
+</style>
+<script>/* NEXT15 PM組裝 A/B/C */
+(function(){if(document.getElementById('n15Fab'))return;
+var b=document.createElement('button');b.id='n15Fab';b.type='button';b.textContent='功能';b.setAttribute('aria-expanded','false');b.setAttribute('aria-label','展開或收合功能按鈕');
+b.addEventListener('click',function(){var o=document.body.classList.toggle('n15-open');b.setAttribute('aria-expanded',o?'true':'false');b.textContent=o?'收合':'功能';});
+document.body.appendChild(b);
+var tick=false,timer=null;
+window.addEventListener('scroll',function(){if(tick)return;tick=true;requestAnimationFrame(function(){tick=false;document.body.classList.add('n15-scrolling');clearTimeout(timer);timer=setTimeout(function(){document.body.classList.remove('n15-scrolling')},180);});},{passive:true});
+})();
+</script>
 </body>
 </html>
