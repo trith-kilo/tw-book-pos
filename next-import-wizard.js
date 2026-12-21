@@ -842,7 +842,7 @@ function mount(options) {
 
   var panel = document.createElement('div');
   panel.id = 'impWiz-panel';
-  panel.style.cssText = 'position:fixed;left:12px;bottom:54px;z-index:9998;font-family:sans-serif;font-size:13px;';
+  panel.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9998;font-family:sans-serif;font-size:13px;';
 
   var toggle = document.createElement('button');
   toggle.id = 'impWiz-toggle';

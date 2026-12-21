@@ -6215,4 +6215,79 @@ html body>#realtimeBadge+div{position:fixed !important;top:auto !important;botto
  window.__floatClamp=clampAll;
 })();
 </script>
+<style>/* FLOAT-SYNC-FIX3 浮動元件佈局表：左右堆疊欄，JS 依實際高度排 bottom，任兩元件不重疊 */
+html body>#sbSyncPanel,html body>#autoSyncPanel,html body>#realtimeBadge,html body>#realtimeBadge+div,html body>#twMsFloatBtn,html body>#tw-dash-fab,html body>#twMsPanel,html body>#impWiz-panel,html body>#rtStatusPanel,html body>#backupPerfPanel,html body>.linefab,html body>#lineFab,html body>div:has(>#npShopAi){position:fixed !important;top:auto !important;margin:0 !important;transform:none !important;box-sizing:border-box !important}
+html body>#sbSyncPanel{right:12px !important;left:auto !important;width:280px !important;max-width:calc(100vw - 24px) !important;max-height:calc(100dvh - 32px) !important;overflow-y:auto !important;overscroll-behavior:contain !important;border-radius:8px !important;z-index:10010 !important}
+html body>#realtimeBadge{right:12px !important;left:auto !important;max-width:260px !important;white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important;border-radius:6px !important;z-index:10011 !important}
+html body>#realtimeBadge+div{right:12px !important;left:auto !important;max-width:280px !important;max-height:calc(100dvh - 32px) !important;overflow-y:auto !important;border-radius:6px !important;z-index:10012 !important}
+html body>#twMsFloatBtn{right:12px !important;left:auto !important;z-index:10013 !important}
+html body>#tw-dash-fab{right:12px !important;left:auto !important;z-index:10014 !important}
+html body>.linefab,html body>#lineFab{right:12px !important;left:auto !important;z-index:10015 !important}
+html body>#twMsPanel{right:12px !important;left:auto !important;width:min(420px,calc(100vw - 24px)) !important;max-width:calc(100vw - 24px) !important;max-height:calc(100dvh - 32px) !important;overflow-y:auto !important;overscroll-behavior:contain !important;z-index:10016 !important}
+html body>div:has(>#npShopAi){right:12px !important;left:auto !important;width:min(320px,calc(100vw - 24px)) !important;max-width:calc(100vw - 24px) !important;max-height:calc(100dvh - 32px) !important;overflow-y:auto !important;z-index:10009 !important}
+html body>#autoSyncPanel{left:12px !important;right:auto !important;max-width:min(320px,calc(100vw - 24px)) !important;max-height:calc(100dvh - 32px) !important;overflow-y:auto !important;overscroll-behavior:contain !important;border-radius:8px !important;z-index:10010 !important}
+html body>#impWiz-panel{left:12px !important;right:auto !important;max-width:min(340px,calc(100vw - 24px)) !important;max-height:calc(100dvh - 32px) !important;overflow-y:auto !important;z-index:10011 !important}
+html body>#rtStatusPanel{left:12px !important;right:auto !important;width:300px !important;max-width:calc(100vw - 24px) !important;max-height:calc(100dvh - 32px) !important;overflow-y:auto !important;z-index:10012 !important}
+html body>#backupPerfPanel{left:12px !important;right:auto !important;width:300px !important;max-width:calc(100vw - 24px) !important;max-height:calc(100dvh - 32px) !important;overflow-y:auto !important;z-index:10013 !important}
+body{padding-bottom:120px !important}
+@media(max-width:640px){
+ body{padding-bottom:200px !important}
+ html body>#sbSyncPanel{width:52vw !important;max-width:52vw !important}
+ html body>#autoSyncPanel{max-width:46vw !important}
+ html body>#realtimeBadge{left:12px !important;right:auto !important;max-width:44vw !important}
+ html body>#realtimeBadge+div{left:12px !important;right:auto !important;max-width:60vw !important}
+}
+@media print{body{padding-bottom:0 !important}}
+</style>
+<script>/* FLOAT-SYNC-FIX3 堆疊引擎：左右欄依實際高度由下往上排，展開面板限高讓出同欄其他元件 */
+(function(){
+ var GAP=8,BASE=12;
+ var nav=document.querySelector('body>nav');if(nav&&getComputedStyle(nav).position==='fixed')BASE=Math.max(BASE,nav.getBoundingClientRect().height+12);
+ function q(s){try{return document.querySelector(s)}catch(e){return null}}
+ function badgeDetail(){var b=document.getElementById('realtimeBadge');return b?b.nextElementSibling:null}
+ function aiHost(){var a=document.getElementById('npShopAi');return a?a.parentElement:null}
+ var RIGHT=[['sbSyncPanel',1],['realtimeBadge',0],['twMsFloatBtn',0],['tw-dash-fab',0],['lineFab',0],['twMsPanel',1],['__badgeDetail',1],['__aiHost',1]];
+ var LEFT=[['autoSyncPanel',1],['impWiz-panel',1],['rtStatusPanel',1],['backupPerfPanel',1]];
+ var LEFT_M=[['autoSyncPanel',1],['realtimeBadge',0],['__badgeDetail',1],['impWiz-panel',1],['rtStatusPanel',1],['backupPerfPanel',1]];
+ var RIGHT_M=[['sbSyncPanel',1],['n15Fab',0],['twMsFloatBtn',0],['tw-dash-fab',0],['lineFab',0],['twMsPanel',1],['__aiHost',1]];
+ function el(id){if(id==='__badgeDetail')return badgeDetail();if(id==='__aiHost')return aiHost();return document.getElementById(id)}
+ function visible(e){if(!e)return false;var cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden')return false;var r=e.getBoundingClientRect();return r.height>0&&r.width>0}
+ function layout(col){
+  var vh=window.innerHeight||document.documentElement.clientHeight;
+  var items=[];
+  col.forEach(function(it){var e=el(it[0]);if(visible(e))items.push({e:e,panel:it[1],h:e.getBoundingClientRect().height})});
+  if(!items.length)return;
+  /* 面板限高：總高超過視窗時，依序壓縮面板 max-height（最小 120），保證整欄放得下且可捲 */
+  var total=BASE+12+items.reduce(function(s,i){return s+i.h+GAP},0)-GAP;
+  if(total>vh){
+    var over=total-vh;
+    for(var k=items.length-1;k>=0&&over>0;k--){
+      if(!items[k].panel)continue;
+      var cut=Math.min(over,Math.max(0,items[k].h-120));
+      if(cut>0){items[k].h-=cut;over-=cut;items[k].e.style.setProperty('max-height',items[k].h+'px','important');items[k].e.style.setProperty('overflow-y','auto','important');}
+    }
+  }
+  var y=BASE;
+  items.forEach(function(i){
+    i.e.style.setProperty('bottom',y+'px','important');
+    i.e.style.setProperty('top','auto','important');
+    y+=i.h+GAP;
+  });
+ }
+ function run(){
+   var mobile=(window.innerWidth||9999)<=640;
+   layout(mobile?RIGHT_M:RIGHT);
+   layout(mobile?LEFT_M:LEFT);
+ }
+ var tick=false;
+ function sched(){if(tick)return;tick=true;requestAnimationFrame(function(){tick=false;run();});}
+ function boot(){run();setTimeout(run,300);setTimeout(run,1200);setTimeout(run,3000);}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+ window.addEventListener('resize',sched);
+ document.addEventListener('click',function(){setTimeout(run,50);setTimeout(run,350);},true);
+ if(window.MutationObserver&&document.body){new MutationObserver(sched).observe(document.body,{childList:true,subtree:false});}
+ setInterval(run,2000);
+ window.__floatLayout3=run;
+})();
+</script>
 </body></html>

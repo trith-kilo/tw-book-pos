@@ -412,7 +412,7 @@
     }
 
     var panel = el('div', 'rtStatusPanel', null,
-      'position:fixed;bottom:0;left:0;width:300px;max-width:92vw;max-height:90vh;overflow:auto;' +
+      'position:fixed;bottom:12px;left:12px;width:300px;max-width:92vw;max-height:90vh;overflow:auto;' +
       'z-index:9997;background:#fff;border:1px solid #e1e1e1;box-shadow:0 4px 12px rgba(0,0,0,.15);' +
       'font-family:system-ui,sans-serif;color:#333;');
     var title = el('button', 'rtStatusToggle', '📡 Realtime 狀態', 

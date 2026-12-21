@@ -576,7 +576,7 @@
     var btn = document.createElement('button');
     btn.id = 'tw-dash-fab';
     btn.textContent = '📊 報表';
-    btn.style.cssText = 'position:fixed;right:min(288px,calc(100vw - 100px));bottom:44px;z-index:9999;padding:8px 14px;border:none;border-radius:6px;background:#2c5f7c;color:#fff;font-size:14px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.2)';
+    btn.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:9999;padding:8px 14px;border:none;border-radius:6px;background:#2c5f7c;color:#fff;font-size:14px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.2)';
     document.body.appendChild(btn);
     var overlay = null;
     btn.onclick = function () {

@@ -713,7 +713,7 @@
     btn.id = 'twMsFloatBtn';
     btn.setAttribute('data-ms-panel', '1');
     btn.textContent = '多店/權限';
-    btn.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483646;padding:8px 12px;background:#2458a6;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.3);';
+    btn.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483646;padding:8px 12px;background:#2458a6;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.3);';
     btn.addEventListener('click', function () {
       var panel = findPanel();
       if (!panel) { createPanel(); return; } // 首次建立即顯示，不要立刻被下方 toggle 隱藏（QA 修復）
@@ -732,7 +732,7 @@
     var panel = global.document.createElement('div');
     panel.id = 'twMsPanel';
     panel.setAttribute('data-ms-panel', '1');
-    panel.style.cssText = 'position:fixed;right:16px;bottom:64px;z-index:2147483647;width:420px;max-width:calc(100vw - 32px);max-height:70vh;overflow:auto;background:#fff;color:#222;border:1px solid #ccc;border-radius:8px;padding:10px;box-shadow:0 4px 18px rgba(0,0,0,.28);font-size:13px;display:block;';
+    panel.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;width:420px;max-width:calc(100vw - 32px);max-height:70vh;overflow:auto;background:#fff;color:#222;border:1px solid #ccc;border-radius:8px;padding:10px;box-shadow:0 4px 18px rgba(0,0,0,.28);font-size:13px;display:block;';
     (global.document.body || global.document.documentElement).appendChild(panel);
     renderPanel(panel);
     return panel;
