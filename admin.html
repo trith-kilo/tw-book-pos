@@ -16693,7 +16693,7 @@ body{padding-bottom:120px !important}
  var LEFT_M=[['autoSyncPanel',1],['realtimeBadge',0],['__badgeDetail',1],['impWiz-panel',1],['rtStatusPanel',1],['backupPerfPanel',1]];
  var RIGHT_M=[['sbSyncPanel',1],['n15Fab',0],['twMsFloatBtn',0],['tw-dash-fab',0],['lineFab',0],['twMsPanel',1],['__aiHost',1]];
  function el(id){if(id==='__badgeDetail')return badgeDetail();if(id==='__aiHost')return aiHost();return document.getElementById(id)}
- function visible(e){if(!e)return false;var cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden')return false;var r=e.getBoundingClientRect();return r.height>0&&r.width>0}
+ function visible(e){try{if(!e)return false;var cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden')return false;var r=e.getBoundingClientRect();return r.height>0&&r.width>0}catch(err){return false}}
  function layout(col){
   var vh=window.innerHeight||document.documentElement.clientHeight;
   var items=[];
@@ -16711,8 +16711,11 @@ body{padding-bottom:120px !important}
   }
   var y=BASE;
   items.forEach(function(i){
-    i.e.style.setProperty('bottom',y+'px','important');
-    i.e.style.setProperty('top','auto','important');
+    try{
+      i.e.style.setProperty('bottom',y+'px','important');
+      i.e.style.setProperty('top','auto','important');
+      if(i.e.classList)i.e.classList.add('float-placed');
+    }catch(err){}
     y+=i.h+GAP;
   });
  }
@@ -16726,11 +16729,22 @@ body{padding-bottom:120px !important}
  function boot(){run();setTimeout(run,300);setTimeout(run,1200);setTimeout(run,3000);}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
  window.addEventListener('resize',sched);
+ window.addEventListener('load',sched);
  document.addEventListener('click',function(){setTimeout(run,50);setTimeout(run,350);},true);
- if(window.MutationObserver&&document.body){new MutationObserver(sched).observe(document.body,{childList:true,subtree:false});}
+ if(window.MutationObserver&&document.body){new MutationObserver(sched).observe(document.body,{childList:true,subtree:true});}
  setInterval(run,2000);
  window.__floatLayout3=run;
 })();
 </script>
+<style>/* FLOAT-SYNC-FIX4 兜底定位：引擎未跑/舊快取時膠囊也在雲端條上方；引擎放置後加 .float-placed 讓出控制權 */
+html body>#sbSyncPanel:not(.float-placed){bottom:12px !important;right:12px !important;left:auto !important}
+html body>#autoSyncPanel:not(.float-placed){bottom:12px !important;left:12px !important;right:auto !important}
+html body>#realtimeBadge:not(.float-placed){bottom:64px !important;right:12px !important;left:auto !important}
+html body>#realtimeBadge+div:not(.float-placed){bottom:104px !important;right:12px !important;left:auto !important}
+@media(max-width:640px){
+ html body>#realtimeBadge:not(.float-placed){left:12px !important;right:auto !important;bottom:64px !important}
+ html body>#realtimeBadge+div:not(.float-placed){left:12px !important;right:auto !important;bottom:104px !important}
+}
+</style>
 </body>
 </html>
