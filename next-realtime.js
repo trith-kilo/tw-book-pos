@@ -716,13 +716,13 @@ function createRealtime(options) {
     if (!document.body || document.getElementById('realtimeBadge')) return;
     badgeEl = document.createElement('div');
     badgeEl.id = 'realtimeBadge';
-    badgeEl.style.cssText = 'position:fixed;bottom:0;right:288px;z-index:9998;background:#1a1a2e;color:#e0e0e0;padding:4px 10px;border-radius:6px 6px 0 0;font-size:11px;cursor:pointer;max-width:calc(100vw - 296px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace;user-select:none;';
+    badgeEl.style.cssText = 'position:fixed;bottom:16px;right:296px;z-index:9998;background:#1a1a2e;color:#e0e0e0;padding:4px 10px;border-radius:6px 6px 0 0;font-size:11px;cursor:pointer;max-width:calc(100vw - 296px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace;user-select:none;';
     badgeEl.textContent = '\uD83D\uDCE1 即時同步：未登入待命';
     badgeEl.addEventListener('click', toggleBadge);
     document.body.appendChild(badgeEl);
 
     badgeDetailEl = document.createElement('div');
-    badgeDetailEl.style.cssText = 'display:none;position:fixed;bottom:24px;right:288px;z-index:9997;background:#16213e;color:#ccc;padding:8px 12px;border-radius:6px;font-size:10px;font-family:monospace;max-width:260px;line-height:1.6;white-space:pre-wrap;';
+    badgeDetailEl.style.cssText = 'display:none;position:fixed;bottom:56px;right:296px;z-index:9997;background:#16213e;color:#ccc;padding:8px 12px;border-radius:6px;font-size:10px;font-family:monospace;max-width:260px;line-height:1.6;white-space:pre-wrap;';
     document.body.appendChild(badgeDetailEl);
   }
 

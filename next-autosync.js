@@ -991,7 +991,7 @@
     /* --- UI 面板 --- */
     var panel = document.createElement('div');
     panel.id = 'autoSyncPanel';
-    panel.style.cssText = 'position:fixed;bottom:0;left:0;z-index:9998;font-family:sans-serif;font-size:13px;background:#fff;border:1px solid #ccc;border-radius:0 8px 0 0;box-shadow:2px -2px 6px rgba(0,0,0,0.1);max-width:320px;';
+    panel.style.cssText = 'position:fixed;bottom:16px;left:8px;z-index:9998;font-family:sans-serif;font-size:13px;background:#fff;border:1px solid #ccc;border-radius:0 8px 0 0;box-shadow:2px -2px 6px rgba(0,0,0,0.1);max-width:320px;';
 
     var header = document.createElement('div');
     header.id = 'autoSyncHeader';

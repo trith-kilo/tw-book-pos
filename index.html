@@ -2088,7 +2088,7 @@ if (typeof module!=='undefined') module.exports=FF_UI;
     if (doc.getElementById('sbSyncPanel')) return null;
     var panel = doc.createElement('div');
     panel.id = 'sbSyncPanel';
-    panel.style.cssText = 'position:fixed;bottom:0;right:0;width:280px;max-width:92vw;max-height:90vh;overflow:auto;z-index:9999;background:#fff;border:1px solid #e1e1e1;box-shadow:0 4px 12px rgba(0,0,0,.15);font-family:system-ui,sans-serif;color:#333;';
+    panel.style.cssText = 'position:fixed;bottom:16px;right:8px;width:280px;max-width:92vw;max-height:90vh;overflow:auto;z-index:9999;background:#fff;border:1px solid #e1e1e1;box-shadow:0 4px 12px rgba(0,0,0,.15);font-family:system-ui,sans-serif;color:#333;';
     var title = doc.createElement('button');
     title.id = 'sbSyncToggle';
     title.textContent = '☁️ 雲端同步';
@@ -3300,7 +3300,7 @@ if (typeof module!=='undefined') module.exports=FF_UI;
     /* --- UI 面板 --- */
     var panel = document.createElement('div');
     panel.id = 'autoSyncPanel';
-    panel.style.cssText = 'position:fixed;bottom:0;left:0;z-index:9998;font-family:sans-serif;font-size:13px;background:#fff;border:1px solid #ccc;border-radius:0 8px 0 0;box-shadow:2px -2px 6px rgba(0,0,0,0.1);max-width:320px;';
+    panel.style.cssText = 'position:fixed;bottom:16px;left:8px;z-index:9998;font-family:sans-serif;font-size:13px;background:#fff;border:1px solid #ccc;border-radius:0 8px 0 0;box-shadow:2px -2px 6px rgba(0,0,0,0.1);max-width:320px;';
 
     var header = document.createElement('div');
     header.id = 'autoSyncHeader';
@@ -5581,13 +5581,13 @@ function createRealtime(options) {
     if (!document.body || document.getElementById('realtimeBadge')) return;
     badgeEl = document.createElement('div');
     badgeEl.id = 'realtimeBadge';
-    badgeEl.style.cssText = 'position:fixed;bottom:0;right:288px;z-index:9998;background:#1a1a2e;color:#e0e0e0;padding:4px 10px;border-radius:6px 6px 0 0;font-size:11px;cursor:pointer;max-width:calc(100vw - 296px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace;user-select:none;';
+    badgeEl.style.cssText = 'position:fixed;bottom:16px;right:296px;z-index:9998;background:#1a1a2e;color:#e0e0e0;padding:4px 10px;border-radius:6px 6px 0 0;font-size:11px;cursor:pointer;max-width:calc(100vw - 296px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace;user-select:none;';
     badgeEl.textContent = '\uD83D\uDCE1 即時同步：未登入待命';
     badgeEl.addEventListener('click', toggleBadge);
     document.body.appendChild(badgeEl);
 
     badgeDetailEl = document.createElement('div');
-    badgeDetailEl.style.cssText = 'display:none;position:fixed;bottom:24px;right:288px;z-index:9997;background:#16213e;color:#ccc;padding:8px 12px;border-radius:6px;font-size:10px;font-family:monospace;max-width:260px;line-height:1.6;white-space:pre-wrap;';
+    badgeDetailEl.style.cssText = 'display:none;position:fixed;bottom:56px;right:296px;z-index:9997;background:#16213e;color:#ccc;padding:8px 12px;border-radius:6px;font-size:10px;font-family:monospace;max-width:260px;line-height:1.6;white-space:pre-wrap;';
     document.body.appendChild(badgeDetailEl);
   }
 
@@ -7170,24 +7170,51 @@ var tick=false,timer=null;
 window.addEventListener('scroll',function(){if(tick)return;tick=true;requestAnimationFrame(function(){tick=false;document.body.classList.add('n15-scrolling');clearTimeout(timer);timer=setTimeout(function(){document.body.classList.remove('n15-scrolling')},180);});},{passive:true});
 })();
 </script>
-<style>/* FLOAT-SYNC-FIX 浮動面板裁切修復：離視窗底/邊 8px+safe-area，不貼齊不裁切 */
-body{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)) !important}
-#sbSyncPanel{right:calc(8px + env(safe-area-inset-right,0px)) !important;bottom:calc(8px + env(safe-area-inset-bottom,0px)) !important;border-radius:8px !important;max-height:calc(100dvh - 24px) !important;overflow:auto !important}
-#autoSyncPanel{left:calc(8px + env(safe-area-inset-left,0px)) !important;bottom:calc(8px + env(safe-area-inset-bottom,0px)) !important;border-radius:8px !important;max-height:calc(100dvh - 24px) !important;overflow:auto !important}
-#realtimeBadge{bottom:calc(8px + env(safe-area-inset-bottom,0px)) !important;border-radius:6px !important}
-#realtimeBadge+div{bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;border-radius:6px !important;max-height:calc(100dvh - 64px) !important;overflow:auto !important}
+<style>/* FLOAT-SYNC-FIX2 浮動面板裁切第二輪：高 specificity + bottom 16 + JS clamp 兜底 */
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
+html body>#sbSyncPanel,html body>#autoSyncPanel,html body>#rtStatusPanel,html body>#backupPerfPanel{position:fixed !important;top:auto !important;bottom:calc(16px + env(safe-area-inset-bottom,0px)) !important;margin:0 !important;transform:none !important;border-radius:8px !important;max-height:calc(100dvh - 32px) !important;overflow:auto !important}
+html body>#sbSyncPanel{right:calc(8px + env(safe-area-inset-right,0px)) !important;left:auto !important}
+html body>#autoSyncPanel,html body>#rtStatusPanel{left:calc(8px + env(safe-area-inset-left,0px)) !important;right:auto !important}
+html body>#backupPerfPanel{left:calc(316px + env(safe-area-inset-left,0px)) !important;right:auto !important}
+html body>#realtimeBadge{position:fixed !important;top:auto !important;bottom:calc(16px + env(safe-area-inset-bottom,0px)) !important;margin:0 !important;transform:none !important;border-radius:6px !important}
+html body>#realtimeBadge+div{position:fixed !important;top:auto !important;bottom:calc(56px + env(safe-area-inset-bottom,0px)) !important;margin:0 !important;transform:none !important;border-radius:6px !important;max-height:calc(100dvh - 72px) !important;overflow:auto !important}
 @media(min-width:1024px){
- #realtimeBadge{right:calc(296px + env(safe-area-inset-right,0px)) !important}
- #realtimeBadge+div{right:calc(296px + env(safe-area-inset-right,0px)) !important}
+ html body>#realtimeBadge{right:calc(296px + env(safe-area-inset-right,0px)) !important;left:auto !important}
+ html body>#realtimeBadge+div{right:calc(296px + env(safe-area-inset-right,0px)) !important;left:auto !important}
 }
 @media(max-width:640px){
- body{padding-bottom:calc(176px + env(safe-area-inset-bottom,0px)) !important}
- #sbSyncPanel{width:52vw !important;max-width:52vw !important}
- #autoSyncPanel{max-width:46vw !important}
- #realtimeBadge{left:calc(8px + env(safe-area-inset-left,0px)) !important;right:auto !important;bottom:calc(56px + env(safe-area-inset-bottom,0px)) !important;max-width:44vw !important}
- #realtimeBadge+div{left:calc(8px + env(safe-area-inset-left,0px)) !important;right:auto !important;bottom:calc(88px + env(safe-area-inset-bottom,0px)) !important;max-width:60vw !important}
+ body{padding-bottom:calc(184px + env(safe-area-inset-bottom,0px)) !important}
+ html body>#sbSyncPanel{width:52vw !important;max-width:52vw !important}
+ html body>#autoSyncPanel{max-width:46vw !important}
+ html body>#realtimeBadge{left:calc(8px + env(safe-area-inset-left,0px)) !important;right:auto !important;bottom:calc(64px + env(safe-area-inset-bottom,0px)) !important;max-width:44vw !important}
+ html body>#realtimeBadge+div{left:calc(8px + env(safe-area-inset-left,0px)) !important;right:auto !important;bottom:calc(104px + env(safe-area-inset-bottom,0px)) !important;max-width:60vw !important}
 }
 @media print{body{padding-bottom:0 !important}}
 </style>
+<script>/* FLOAT-SYNC-FIX2 clamp：量測 rect，底邊超出視窗就上移，保證完整可見 */
+(function(){
+ var IDS=['sbSyncPanel','autoSyncPanel','realtimeBadge','rtStatusPanel','backupPerfPanel'];
+ function clampOne(el){
+   if(!el||!el.getBoundingClientRect)return;
+   var r=el.getBoundingClientRect();
+   if(!r.height)return;
+   var vh=window.innerHeight||document.documentElement.clientHeight;
+   var over=r.bottom-(vh-8);
+   if(over>0){
+     var cur=parseFloat(getComputedStyle(el).bottom)||16;
+     el.style.setProperty('bottom',(cur+over)+'px','important');
+     r=el.getBoundingClientRect();
+   }
+   if(r.top<8){el.style.setProperty('max-height',(vh-24)+'px','important');el.style.setProperty('overflow','auto','important');}
+ }
+ function clampAll(){IDS.forEach(function(id){clampOne(document.getElementById(id));});
+   var b=document.getElementById('realtimeBadge');if(b&&b.nextElementSibling)clampOne(b.nextElementSibling);}
+ function boot(){clampAll();setTimeout(clampAll,300);setTimeout(clampAll,1200);}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+ window.addEventListener('resize',clampAll);
+ if(window.MutationObserver&&document.body){new MutationObserver(function(){clampAll();}).observe(document.body,{childList:true});}
+ window.__floatClamp=clampAll;
+})();
+</script>
 </body>
 </html>

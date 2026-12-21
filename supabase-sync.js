@@ -305,7 +305,7 @@
     if (doc.getElementById('sbSyncPanel')) return null;
     var panel = doc.createElement('div');
     panel.id = 'sbSyncPanel';
-    panel.style.cssText = 'position:fixed;bottom:0;right:0;width:280px;max-width:92vw;max-height:90vh;overflow:auto;z-index:9999;background:#fff;border:1px solid #e1e1e1;box-shadow:0 4px 12px rgba(0,0,0,.15);font-family:system-ui,sans-serif;color:#333;';
+    panel.style.cssText = 'position:fixed;bottom:16px;right:8px;width:280px;max-width:92vw;max-height:90vh;overflow:auto;z-index:9999;background:#fff;border:1px solid #e1e1e1;box-shadow:0 4px 12px rgba(0,0,0,.15);font-family:system-ui,sans-serif;color:#333;';
     var title = doc.createElement('button');
     title.id = 'sbSyncToggle';
     title.textContent = '☁️ 雲端同步';
