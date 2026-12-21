@@ -786,8 +786,9 @@ body>div:has(>#npShopAi){right:calc(16px + var(--safe-r)) !important;bottom:calc
         }
       }
     } catch (_) {}
-    function saveCatalog() {
-      try { localStorage.setItem('twBookPosCatalogV1', JSON.stringify(demoProducts)); } catch (_) {}
+    function saveCatalog(throwOnError) {
+      try { localStorage.setItem('twBookPosCatalogV1', JSON.stringify(demoProducts)); }
+      catch (e) { if (throwOnError) throw e; }
     }
     function escapeHtml(value) {
       return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -928,10 +929,18 @@ body>div:has(>#npShopAi){right:calc(16px + var(--safe-r)) !important;bottom:calc
     }
 
     // Show status message
+    let statusTimer = null;
     function showStatus(message, type) {
       const statusEl = document.getElementById('statusText');
       statusEl.textContent = message;
       statusEl.className = `status-${type}`;
+      if (statusTimer) clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => {
+        if (statusEl.textContent === message) {
+          statusEl.textContent = '請掃描條碼開始';
+          statusEl.className = 'barcode-status';
+        }
+      }, 4000); /* FLOAT-SYNC-FIX：提示自動消失，不殘留過期狀態 */
     }
 
     // Parse and handle barcode input
@@ -971,29 +980,62 @@ body>div:has(>#npShopAi){right:calc(16px + var(--safe-r)) !important;bottom:calc
     }
 
     // Checkout
+    // P1-1/P1-2 修復（2026-12-21 蜂巢：軍師 plan、QQ dps 審查、PM 施工）：
+    // 結帳當下以最新 catalog 重驗庫存（有效庫存以 localStorage 最新值為準、無紀錄才用記憶體），
+    // 不足整單擋下；全部寫入視為交易，任一失敗 rollback 9 個 key 與記憶體庫存，
+    // 明確提示、購物車保留、收據不顯示。倉管 bundle key 不在前台結帳寫入範圍。
+    const CHECKOUT_TX_KEYS = ['twBookPosLedgerV1','twBookPosReceivablesV1','twBookPosMembersV1',
+      'twBookPosSettingsV1','twBookPosInvoicesV1','twBookPosPreordersV1','twBookPosCatalogV1',
+      'twBookPosDailyV1','twBookPosSalesV1'];
     function performCheckout() {
       if (Object.keys(cart.items).length === 0) {
         showStatus('購物車是空的', 'invalid');
         return;
       }
 
+      // P1-1: 重讀最新 catalog（他分頁/同步下載可能已改庫存），合併後逐項重驗
+      let latestCatalog = {};
+      try { latestCatalog = JSON.parse(localStorage.getItem('twBookPosCatalogV1') || '{}') || {}; }
+      catch (_) { latestCatalog = {}; }
+      if (typeof latestCatalog !== 'object' || Array.isArray(latestCatalog)) latestCatalog = {};
+      const memStockBefore = {};
+      for (const barcode of Object.keys(cart.items)) {
+        if (demoProducts[barcode]) memStockBefore[barcode] = demoProducts[barcode].stock;
+      }
+      for (const [code, item] of Object.entries(latestCatalog)) {
+        if (item && typeof item.title === 'string' && Number.isFinite(item.price) && item.price>=0 && Number.isFinite(item.stock) && item.stock>=0) {
+          demoProducts[code] = { ...(defaultProducts[code]||{}), ...item, id: code,
+            cover: (item.cover && /^(data:image\/|https?:\/\/)/.test(item.cover)) ? item.cover : ((defaultProducts[code]||{}).cover || undefined) };
+        }
+      }
+      const shortages = [];
+      for (const [barcode, qty] of Object.entries(cart.items)) {
+        const product = demoProducts[barcode];
+        if (!product) { shortages.push({ title: barcode, remaining: 0 }); continue; }
+        const mem = Number.isFinite(memStockBefore[barcode]) ? memStockBefore[barcode] : product.stock;
+        const local = latestCatalog[barcode];
+        const localStock = (local && Number.isFinite(local.stock) && local.stock >= 0) ? local.stock : null;
+        // 有效庫存以最新 localStorage 為準（記憶體僅為快取；取 min 會在補貨後誤擋，實測證據見報告）
+        const effective = localStock === null ? mem : localStock;
+        if (!Number.isFinite(effective) || qty > effective) {
+          shortages.push({ title: product.title, remaining: Math.max(0, Math.floor(effective) || 0) });
+        }
+      }
+      if (shortages.length) {
+        renderProductCards(); renderCart();
+        showStatus('庫存不足，結帳已取消：' + shortages.map(x => '《' + x.title + '》剩餘 ' + x.remaining + ' 本').join('、') + '，請調整數量後再結帳（購物車保留）', 'invalid');
+        return;
+      }
+
       // Calculate totals
       let totalBefore = 0;
       const items = [];
-
       for (const [barcode, qty] of Object.entries(cart.items)) {
         const product = demoProducts[barcode];
-        if (!product) continue;
         const unitPrice = product.price;
         const subtotal = unitPrice * qty;
         totalBefore += subtotal;
-        items.push({
-          barcode,
-          title: product.title,
-          qty,
-          unit_price: unitPrice,
-          subtotal
-        });
+        items.push({ barcode, title: product.title, qty, unit_price: unitPrice, subtotal });
       }
 
       const discountRate = Math.min(100, Math.max(0, parseFloat(document.getElementById('discountInput').value) || 0)) / 100;
@@ -1007,18 +1049,14 @@ body>div:has(>#npShopAi){right:calc(16px + var(--safe-r)) !important;bottom:calc
       }
 
       const payment = document.querySelector('input[name="payment"]:checked')?.value || 'cash';
-
-      // Generate receipt
       const now = new Date();
       const timeStr = now.toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' });
-
       let receiptHtml = `
         <div>
           <h2 class="receipt-header">知識達文化</h2>
           <div class="small">${timeStr}</div>
         </div>
       `;
-
       for (const item of items) {
         receiptHtml += `
           <div class="receipt-item">
@@ -1029,40 +1067,75 @@ body>div:has(>#npShopAi){right:calc(16px + var(--safe-r)) !important;bottom:calc
         `;
       }
 
-
-      document.getElementById('receiptItems').innerHTML = receiptHtml;
-      document.getElementById('receiptTotal').textContent = total.toLocaleString();
-      document.getElementById('receiptPayment').textContent = `付款方式: ${payment === 'cash' ? '現金' : payment === 'credit' ? '信用卡' : payment === 'account' ? '賒帳' : '行動支付'}`;
-      document.getElementById('receiptSection').style.display = 'block';
-      document.getElementById('checkoutSection').style.display = 'none';
-
       const custSel=document.getElementById('customerSelect');
       const customerName=custSel&&custSel.value?custSel.options[custSel.selectedIndex].textContent.replace(/（.*）$/,''):'';
       const saleId='SALE'+Date.now().toString(36);
-      let ledger=[]; try{ledger=JSON.parse(localStorage.getItem('twBookPosLedgerV1')||'[]')}catch(_){}
-      for (const item of items){ const p=demoProducts[item.barcode]; p.stock -= item.qty;
-        ledger.push({id:'L'+Date.now().toString(36)+item.barcode,time:new Date().toISOString(),date:taipeiDateKey(),
-          type:'sale',barcode:item.barcode,title:item.title,qty:-item.qty,before:p.stock+item.qty,after:p.stock,
-          amount:item.subtotal*(1-discountRate),ref:saleId,note:'櫃檯銷售 '+(customerName||'一般客戶')}); }
-      try{localStorage.setItem('twBookPosLedgerV1',JSON.stringify(ledger))}catch(_){}
-      if(custSel&&custSel.value&&(payment==='account'||payment==='credit')){
-        let recv=[]; try{recv=JSON.parse(localStorage.getItem('twBookPosReceivablesV1')||'[]')}catch(_){}
-        recv.push({id:'REC'+Date.now().toString(36),date:taipeiDateKey(),customerId:custSel.value,
-          customerName,amount:total,paid:0,balance:total,ref:saleId,note:payment==='account'?'賒帳':'信用卡'});
-        try{localStorage.setItem('twBookPosReceivablesV1',JSON.stringify(recv))}catch(_){}
+
+      // P1-2: 交易備份（9 key 舊值 + 記憶體庫存 + 上一筆 __lastSale）
+      const txBackup = {};
+      const stockBackup = {};
+      const prevLastSale = window.__lastSale;
+      try {
+        for (const k of CHECKOUT_TX_KEYS) txBackup[k] = localStorage.getItem(k);
+        for (const item of items) stockBackup[item.barcode] = demoProducts[item.barcode].stock;
+      } catch (e) {
+        showStatus('結帳失敗：無法讀取本機資料，購物車保留，請稍後再試', 'invalid');
+        return;
       }
-      window.__lastSale={id:saleId,customerId:custSel?custSel.value:'',customerName};
-      if (window.ffAfterCheckout) Object.assign(window.__lastSale, window.ffAfterCheckout(ffAdj, saleId, total));
+
+      try {
+        let ledger = JSON.parse(localStorage.getItem('twBookPosLedgerV1') || '[]');
+        if (!Array.isArray(ledger)) throw new Error('ledger corrupt');
+        for (const item of items){ const p=demoProducts[item.barcode]; p.stock -= item.qty;
+          ledger.push({id:'L'+Date.now().toString(36)+item.barcode,time:new Date().toISOString(),date:taipeiDateKey(),
+            type:'sale',barcode:item.barcode,title:item.title,qty:-item.qty,before:p.stock+item.qty,after:p.stock,
+            amount:item.subtotal*(1-discountRate),ref:saleId,note:'櫃檯銷售 '+(customerName||'一般客戶')}); }
+        localStorage.setItem('twBookPosLedgerV1',JSON.stringify(ledger));
+        if(custSel&&custSel.value&&(payment==='account'||payment==='credit')){
+          let recv = JSON.parse(localStorage.getItem('twBookPosReceivablesV1') || '[]');
+          if (!Array.isArray(recv)) throw new Error('receivables corrupt');
+          recv.push({id:'REC'+Date.now().toString(36),date:taipeiDateKey(),customerId:custSel.value,
+            customerName,amount:total,paid:0,balance:total,ref:saleId,note:payment==='account'?'賒帳':'信用卡'});
+          localStorage.setItem('twBookPosReceivablesV1',JSON.stringify(recv));
+        }
+        window.__lastSale={id:saleId,customerId:custSel?custSel.value:'',customerName};
+        if (window.ffAfterCheckout) Object.assign(window.__lastSale, window.ffAfterCheckout(ffAdj, saleId, total));
+        saveCatalog(true);
+        updateDailySummary(items, total, payment, true);
+        appendSaleToHistory(items, total, payment, true);
+      } catch (e) {
+        // Rollback：還原全部 key（舊值不存在則移除）與記憶體庫存
+        let rollbackFailed = false;
+        for (const k of CHECKOUT_TX_KEYS) {
+          try {
+            if (txBackup[k] === null || txBackup[k] === undefined) localStorage.removeItem(k);
+            else localStorage.setItem(k, txBackup[k]);
+          } catch (_) { rollbackFailed = true; }
+        }
+        for (const [barcode, stock] of Object.entries(stockBackup)) {
+          if (demoProducts[barcode]) demoProducts[barcode].stock = stock;
+        }
+        window.__lastSale = prevLastSale;
+        document.getElementById('receiptSection').style.display = 'none';
+        document.getElementById('checkoutSection').style.display = 'block';
+        renderProductCards(); renderCart(); renderDailySummary();
+        showStatus('結帳寫入失敗，資料已還原，購物車保留，請稍後再試' +
+          (rollbackFailed ? '（部分還原失敗，請到後台核對庫存與銷售紀錄）' : ''), 'invalid');
+        return;
+      }
+
+      // 全部寫入成功才顯示收據、清購物車
+      document.getElementById('receiptItems').innerHTML = receiptHtml;
+      document.getElementById('receiptTotal').textContent = total.toLocaleString();
+      document.getElementById('receiptPayment').textContent = `付款方式: ${payment === 'cash' ? '現金' : payment === 'credit' ? '信用卡' : payment === 'account' ? '賒帳' : '行動支付'}`;
       const ffInfoEl=document.getElementById('receiptPayment');
       if (ffInfoEl && window.__lastSale.invoiceNo) ffInfoEl.textContent += ' | 發票 ' + window.__lastSale.invoiceNo + (window.__lastSale.taxId ? ' 統編 ' + window.__lastSale.taxId : '') + (window.__lastSale.promoAmount ? ' | 促銷折抵 ' + window.__lastSale.promoAmount + '元' : '') + (window.__lastSale.pointsUsed ? ' | 點數折抵 ' + window.__lastSale.pointsUsed + '點' : '') + (window.__lastSale.pointsEarned ? ' | 累點 ' + window.__lastSale.pointsEarned : '');
-      saveCatalog();
+      document.getElementById('receiptSection').style.display = 'block';
+      document.getElementById('checkoutSection').style.display = 'none';
       renderProductCards();
-      updateDailySummary(items, total, payment);
-      appendSaleToHistory(items, total, payment);
-
-      // Clear cart
       cart.items = {};
       renderCart();
+      showStatus('結帳完成', 'valid');
     }
 
       // Update daily summary (one checkout = one transaction; resets by Taipei date)
@@ -1081,16 +1154,17 @@ body>div:has(>#npShopAi){right:calc(16px + var(--safe-r)) !important;bottom:calc
       document.getElementById('summaryTotal').textContent = summary.total.toLocaleString();
       document.getElementById('dailySummary').style.display = summary.count ? 'block' : 'none';
     }
-    function updateDailySummary(items, total, payment) {
+    function updateDailySummary(items, total, payment, throwOnError) {
       const summary = readDailySummary();
       summary.count += 1;
       summary.total += total;
-      try { localStorage.setItem('twBookPosDailyV1', JSON.stringify(summary)); } catch (_) {}
+      try { localStorage.setItem('twBookPosDailyV1', JSON.stringify(summary)); }
+      catch (e) { if (throwOnError) throw e; }
       renderDailySummary();
     }
 
     // Sales records: append to twBookPosSalesV1
-    function appendSaleToHistory(items, total, payment) {
+    function appendSaleToHistory(items, total, payment, throwOnError) {
       const dateKey = taipeiDateKey();
       const timeKey = new Date().toISOString();
       const saleRecord = {
@@ -1112,9 +1186,12 @@ body>div:has(>#npShopAi){right:calc(16px + var(--safe-r)) !important;bottom:calc
         pointsEarned: (window.__lastSale||{}).pointsEarned || 0
       };
       let records = [];
-      try { records = JSON.parse(localStorage.getItem('twBookPosSalesV1') || '[]'); } catch (_) {}
+      try { records = JSON.parse(localStorage.getItem('twBookPosSalesV1') || '[]'); }
+      catch (e) { if (throwOnError) throw e; }
+      if (!Array.isArray(records)) { if (throwOnError) throw new Error('sales records corrupt'); records = []; }
       records.push(saleRecord);
-      try { localStorage.setItem('twBookPosSalesV1', JSON.stringify(records)); } catch (_) {}
+      try { localStorage.setItem('twBookPosSalesV1', JSON.stringify(records)); }
+      catch (e) { if (throwOnError) throw e; }
     }
 
     // Print receipt
@@ -1615,7 +1692,7 @@ if (typeof module!=='undefined') module.exports=FF_UI;
 (function(){
   const $=id=>document.getElementById(id);
   const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||JSON.stringify(d))}catch(_){return d}};
-  const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}};
+  const save=(k,v)=>{localStorage.setItem(k,JSON.stringify(v))}; /* P1-2: 結帳交易內寫入失敗須 throw 觸發 rollback，不可靜默吞 */
   const esc=s=>escapeHtml(String(s==null?'':s));
 
   const checkoutBtn=$('checkoutBtn');
@@ -1658,7 +1735,8 @@ if (typeof module!=='undefined') module.exports=FF_UI;
     /* 客訂取書標記 */
     const preSel=$('ffPreorderSelect');
     if(preSel&&preSel.value){ const ps=load('twBookPosPreordersV1',[]); const i=ps.findIndex(p=>p.id===preSel.value);
-      if(i>=0){ try{ps[i]=FF_A.preorderTransition(ps[i],'pick',taipeiDateKey()); save('twBookPosPreordersV1',ps);}catch(_){} } }
+      if(i>=0){ let picked=null; try{picked=FF_A.preorderTransition(ps[i],'pick',taipeiDateKey());}catch(_){}
+        if(picked){ ps[i]=picked; save('twBookPosPreordersV1',ps); } } }
     ffRefreshSelectors();
     return {invoiceNo:inv.invoiceNo,taxId,carrier:(($('ffCarrier')||{}).value||'').trim(),
       memberId:member?member.id:'',memberName:member?member.name:'',
@@ -1956,6 +2034,7 @@ if (typeof module!=='undefined') module.exports=FF_UI;
       getConfig: cfg,
       saveConfig: function (c) { return saveConfig(storage, c); },
       getSession: function () { return loadSession(storage); },
+      ensureSession: ensureSession, /* FLOAT-SYNC-FIX：供 realtime 主動續期 */
       isLoggedIn: function () { return sessionState(loadSession(storage)) !== 'none'; },
       signIn: async function (email, password) {
         var r = await auth().signIn(email, password);
@@ -5040,6 +5119,42 @@ function createRealtime(options) {
   /* --- 輔助 --- */
   function nextRef() { return String(++refCounter); }
 
+  /* FLOAT-SYNC-FIX：access_token 過期但 refresh_token 仍在＝可恢復登入，
+     不可先顯示 Session 已過期再跳已連線；主動 refresh，期間顯示重新連線中 */
+  function hasRefresh(session) {
+    return !!(session && typeof session.refresh_token === 'string' && session.refresh_token);
+  }
+  var refreshPromiseRT = null;
+  var lastRefreshTry = 0;
+  function tryRefreshSession() {
+    if (refreshPromiseRT) return refreshPromiseRT;
+    var nowMs = _now();
+    if (lastRefreshTry && nowMs - lastRefreshTry < 15000) return null; /* 冷卻防輪詢連打 */
+    lastRefreshTry = nowMs;
+    var api = (typeof window !== 'undefined' && window.TwBookPosSupabase) || null;
+    if (!api || !api.createClient) { setState('session-expired', 'Session 已過期，請重新登入'); return null; }
+    setState('refreshing', '登入續期中，重新連線中');
+    var client = api.createClient({ storage: storage });
+    if (!client.ensureSession) { setState('session-expired', 'Session 已過期，請重新登入'); return null; }
+    refreshPromiseRT = client.ensureSession().then(function (r) {
+      refreshPromiseRT = null;
+      if (r && r.ok && r.session) {
+        lastToken = r.session.access_token;
+        if (ws && ws.readyState === 1) {
+          try { ws.send(JSON.stringify({ topic: 'realtime:public:' + SYNC_TABLE, event: 'access_token', payload: { access_token: r.session.access_token }, ref: nextRef() })); } catch (e) {}
+          setState('subscribed', '已訂閱即時同步');
+        } else { start(); }
+      } else {
+        setState('session-expired', 'Session 已過期，請重新登入');
+      }
+      return r;
+    }).catch(function () {
+      refreshPromiseRT = null;
+      setState('session-expired', 'Session 已過期，請重新登入');
+    });
+    return refreshPromiseRT;
+  }
+
   function setState(s, msg) {
     state = s;
     message = msg || '';
@@ -5251,6 +5366,7 @@ function createRealtime(options) {
         return;
       }
       if (ss === 'expired') {
+        if (hasRefresh(session)) { tryRefreshSession(); return; }
         stop();
         setState('session-expired', 'Session 已過期');
         return;
@@ -5294,7 +5410,7 @@ function createRealtime(options) {
       var nowSec = Math.floor(_now() / 1000);
       var ss = sessionState(session, nowSec);
       if (ss === 'none') { setState('not-logged-in', '已登出'); return; }
-      if (ss === 'expired') { setState('session-expired', 'Session 已過期'); return; }
+      if (ss === 'expired') { if (hasRefresh(session)) { tryRefreshSession(); } else { setState('session-expired', 'Session 已過期'); } return; }
       connect();
     }, delay);
   }
@@ -5365,6 +5481,7 @@ function createRealtime(options) {
       return;
     }
     if (ss === 'expired') {
+      if (hasRefresh(session)) { tryRefreshSession(); return; }
       setState('session-expired', 'Session 已過期，請重新登入');
       return;
     }
@@ -5401,6 +5518,8 @@ function createRealtime(options) {
     var ss = sessionState(session, nowSec);
     if (ss === 'valid') {
       start();
+    } else if (ss === 'expired' && hasRefresh(session)) {
+      tryRefreshSession();
     } else if (ss === 'expired') {
       setState('session-expired', 'Session 已過期，請重新登入');
     } else {
@@ -5427,8 +5546,10 @@ function createRealtime(options) {
     var session = loadSession(storage);
     var nowSec = Math.floor(_now() / 1000);
     var ss = sessionState(session, nowSec);
-    if (ss === 'valid' && (state === 'not-logged-in' || state === 'session-expired' || state === 'idle')) {
+    if (ss === 'valid' && (state === 'not-logged-in' || state === 'session-expired' || state === 'idle' || state === 'refreshing')) {
       start();
+    } else if (ss === 'expired' && hasRefresh(session) && state !== 'subscribed' && state !== 'connecting' && state !== 'refreshing') {
+      tryRefreshSession();
     } else if (ss === 'none' && state !== 'not-logged-in' && state !== 'idle' && state !== 'stopped') {
       stop();
       setState('not-logged-in', '已登出');
@@ -5487,6 +5608,7 @@ function createRealtime(options) {
     'idle': '待機',
     'not-logged-in': '未登入待命',
     'session-expired': 'Session 過期',
+    'refreshing': '重新連線中',
     'connecting': '連線中',
     'subscribed': '已連線',
     'reconnecting': '重連中',
@@ -7048,5 +7170,24 @@ var tick=false,timer=null;
 window.addEventListener('scroll',function(){if(tick)return;tick=true;requestAnimationFrame(function(){tick=false;document.body.classList.add('n15-scrolling');clearTimeout(timer);timer=setTimeout(function(){document.body.classList.remove('n15-scrolling')},180);});},{passive:true});
 })();
 </script>
+<style>/* FLOAT-SYNC-FIX 浮動面板裁切修復：離視窗底/邊 8px+safe-area，不貼齊不裁切 */
+body{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)) !important}
+#sbSyncPanel{right:calc(8px + env(safe-area-inset-right,0px)) !important;bottom:calc(8px + env(safe-area-inset-bottom,0px)) !important;border-radius:8px !important;max-height:calc(100dvh - 24px) !important;overflow:auto !important}
+#autoSyncPanel{left:calc(8px + env(safe-area-inset-left,0px)) !important;bottom:calc(8px + env(safe-area-inset-bottom,0px)) !important;border-radius:8px !important;max-height:calc(100dvh - 24px) !important;overflow:auto !important}
+#realtimeBadge{bottom:calc(8px + env(safe-area-inset-bottom,0px)) !important;border-radius:6px !important}
+#realtimeBadge+div{bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;border-radius:6px !important;max-height:calc(100dvh - 64px) !important;overflow:auto !important}
+@media(min-width:1024px){
+ #realtimeBadge{right:calc(296px + env(safe-area-inset-right,0px)) !important}
+ #realtimeBadge+div{right:calc(296px + env(safe-area-inset-right,0px)) !important}
+}
+@media(max-width:640px){
+ body{padding-bottom:calc(176px + env(safe-area-inset-bottom,0px)) !important}
+ #sbSyncPanel{width:52vw !important;max-width:52vw !important}
+ #autoSyncPanel{max-width:46vw !important}
+ #realtimeBadge{left:calc(8px + env(safe-area-inset-left,0px)) !important;right:auto !important;bottom:calc(56px + env(safe-area-inset-bottom,0px)) !important;max-width:44vw !important}
+ #realtimeBadge+div{left:calc(8px + env(safe-area-inset-left,0px)) !important;right:auto !important;bottom:calc(88px + env(safe-area-inset-bottom,0px)) !important;max-width:60vw !important}
+}
+@media print{body{padding-bottom:0 !important}}
+</style>
 </body>
 </html>

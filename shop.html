@@ -990,6 +990,7 @@ const r=TwBookAI.reply(document.getElementById('npShopAiQ').value,{catalog:cat,s
       getConfig: cfg,
       saveConfig: function (c) { return saveConfig(storage, c); },
       getSession: function () { return loadSession(storage); },
+      ensureSession: ensureSession, /* FLOAT-SYNC-FIX：供 realtime 主動續期 */
       isLoggedIn: function () { return sessionState(loadSession(storage)) !== 'none'; },
       signIn: async function (email, password) {
         var r = await auth().signIn(email, password);
@@ -2961,6 +2962,42 @@ function createRealtime(options) {
   /* --- 輔助 --- */
   function nextRef() { return String(++refCounter); }
 
+  /* FLOAT-SYNC-FIX：access_token 過期但 refresh_token 仍在＝可恢復登入，
+     不可先顯示 Session 已過期再跳已連線；主動 refresh，期間顯示重新連線中 */
+  function hasRefresh(session) {
+    return !!(session && typeof session.refresh_token === 'string' && session.refresh_token);
+  }
+  var refreshPromiseRT = null;
+  var lastRefreshTry = 0;
+  function tryRefreshSession() {
+    if (refreshPromiseRT) return refreshPromiseRT;
+    var nowMs = _now();
+    if (lastRefreshTry && nowMs - lastRefreshTry < 15000) return null; /* 冷卻防輪詢連打 */
+    lastRefreshTry = nowMs;
+    var api = (typeof window !== 'undefined' && window.TwBookPosSupabase) || null;
+    if (!api || !api.createClient) { setState('session-expired', 'Session 已過期，請重新登入'); return null; }
+    setState('refreshing', '登入續期中，重新連線中');
+    var client = api.createClient({ storage: storage });
+    if (!client.ensureSession) { setState('session-expired', 'Session 已過期，請重新登入'); return null; }
+    refreshPromiseRT = client.ensureSession().then(function (r) {
+      refreshPromiseRT = null;
+      if (r && r.ok && r.session) {
+        lastToken = r.session.access_token;
+        if (ws && ws.readyState === 1) {
+          try { ws.send(JSON.stringify({ topic: 'realtime:public:' + SYNC_TABLE, event: 'access_token', payload: { access_token: r.session.access_token }, ref: nextRef() })); } catch (e) {}
+          setState('subscribed', '已訂閱即時同步');
+        } else { start(); }
+      } else {
+        setState('session-expired', 'Session 已過期，請重新登入');
+      }
+      return r;
+    }).catch(function () {
+      refreshPromiseRT = null;
+      setState('session-expired', 'Session 已過期，請重新登入');
+    });
+    return refreshPromiseRT;
+  }
+
   function setState(s, msg) {
     state = s;
     message = msg || '';
@@ -3172,6 +3209,7 @@ function createRealtime(options) {
         return;
       }
       if (ss === 'expired') {
+        if (hasRefresh(session)) { tryRefreshSession(); return; }
         stop();
         setState('session-expired', 'Session 已過期');
         return;
@@ -3215,7 +3253,7 @@ function createRealtime(options) {
       var nowSec = Math.floor(_now() / 1000);
       var ss = sessionState(session, nowSec);
       if (ss === 'none') { setState('not-logged-in', '已登出'); return; }
-      if (ss === 'expired') { setState('session-expired', 'Session 已過期'); return; }
+      if (ss === 'expired') { if (hasRefresh(session)) { tryRefreshSession(); } else { setState('session-expired', 'Session 已過期'); } return; }
       connect();
     }, delay);
   }
@@ -3286,6 +3324,7 @@ function createRealtime(options) {
       return;
     }
     if (ss === 'expired') {
+      if (hasRefresh(session)) { tryRefreshSession(); return; }
       setState('session-expired', 'Session 已過期，請重新登入');
       return;
     }
@@ -3322,6 +3361,8 @@ function createRealtime(options) {
     var ss = sessionState(session, nowSec);
     if (ss === 'valid') {
       start();
+    } else if (ss === 'expired' && hasRefresh(session)) {
+      tryRefreshSession();
     } else if (ss === 'expired') {
       setState('session-expired', 'Session 已過期，請重新登入');
     } else {
@@ -3348,8 +3389,10 @@ function createRealtime(options) {
     var session = loadSession(storage);
     var nowSec = Math.floor(_now() / 1000);
     var ss = sessionState(session, nowSec);
-    if (ss === 'valid' && (state === 'not-logged-in' || state === 'session-expired' || state === 'idle')) {
+    if (ss === 'valid' && (state === 'not-logged-in' || state === 'session-expired' || state === 'idle' || state === 'refreshing')) {
       start();
+    } else if (ss === 'expired' && hasRefresh(session) && state !== 'subscribed' && state !== 'connecting' && state !== 'refreshing') {
+      tryRefreshSession();
     } else if (ss === 'none' && state !== 'not-logged-in' && state !== 'idle' && state !== 'stopped') {
       stop();
       setState('not-logged-in', '已登出');
@@ -3408,6 +3451,7 @@ function createRealtime(options) {
     'idle': '待機',
     'not-logged-in': '未登入待命',
     'session-expired': 'Session 過期',
+    'refreshing': '重新連線中',
     'connecting': '連線中',
     'subscribed': '已連線',
     'reconnecting': '重連中',
@@ -4685,4 +4729,23 @@ var tick=false,timer=null;
 window.addEventListener('scroll',function(){if(tick)return;tick=true;requestAnimationFrame(function(){tick=false;document.body.classList.add('n15-scrolling');clearTimeout(timer);timer=setTimeout(function(){document.body.classList.remove('n15-scrolling')},180);});},{passive:true});
 })();
 </script>
+<style>/* FLOAT-SYNC-FIX 浮動面板裁切修復：離視窗底/邊 8px+safe-area，不貼齊不裁切 */
+body{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)) !important}
+#sbSyncPanel{right:calc(8px + env(safe-area-inset-right,0px)) !important;bottom:calc(8px + env(safe-area-inset-bottom,0px)) !important;border-radius:8px !important;max-height:calc(100dvh - 24px) !important;overflow:auto !important}
+#autoSyncPanel{left:calc(8px + env(safe-area-inset-left,0px)) !important;bottom:calc(8px + env(safe-area-inset-bottom,0px)) !important;border-radius:8px !important;max-height:calc(100dvh - 24px) !important;overflow:auto !important}
+#realtimeBadge{bottom:calc(8px + env(safe-area-inset-bottom,0px)) !important;border-radius:6px !important}
+#realtimeBadge+div{bottom:calc(40px + env(safe-area-inset-bottom,0px)) !important;border-radius:6px !important;max-height:calc(100dvh - 64px) !important;overflow:auto !important}
+@media(min-width:1024px){
+ #realtimeBadge{right:calc(296px + env(safe-area-inset-right,0px)) !important}
+ #realtimeBadge+div{right:calc(296px + env(safe-area-inset-right,0px)) !important}
+}
+@media(max-width:640px){
+ body{padding-bottom:calc(176px + env(safe-area-inset-bottom,0px)) !important}
+ #sbSyncPanel{width:52vw !important;max-width:52vw !important}
+ #autoSyncPanel{max-width:46vw !important}
+ #realtimeBadge{left:calc(8px + env(safe-area-inset-left,0px)) !important;right:auto !important;bottom:calc(56px + env(safe-area-inset-bottom,0px)) !important;max-width:44vw !important}
+ #realtimeBadge+div{left:calc(8px + env(safe-area-inset-left,0px)) !important;right:auto !important;bottom:calc(88px + env(safe-area-inset-bottom,0px)) !important;max-width:60vw !important}
+}
+@media print{body{padding-bottom:0 !important}}
+</style>
 </body></html>

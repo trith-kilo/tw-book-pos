@@ -254,6 +254,42 @@ function createRealtime(options) {
   /* --- 輔助 --- */
   function nextRef() { return String(++refCounter); }
 
+  /* FLOAT-SYNC-FIX：access_token 過期但 refresh_token 仍在＝可恢復登入，
+     不可先顯示 Session 已過期再跳已連線；主動 refresh，期間顯示重新連線中 */
+  function hasRefresh(session) {
+    return !!(session && typeof session.refresh_token === 'string' && session.refresh_token);
+  }
+  var refreshPromiseRT = null;
+  var lastRefreshTry = 0;
+  function tryRefreshSession() {
+    if (refreshPromiseRT) return refreshPromiseRT;
+    var nowMs = _now();
+    if (lastRefreshTry && nowMs - lastRefreshTry < 15000) return null; /* 冷卻防輪詢連打 */
+    lastRefreshTry = nowMs;
+    var api = (typeof window !== 'undefined' && window.TwBookPosSupabase) || null;
+    if (!api || !api.createClient) { setState('session-expired', 'Session 已過期，請重新登入'); return null; }
+    setState('refreshing', '登入續期中，重新連線中');
+    var client = api.createClient({ storage: storage });
+    if (!client.ensureSession) { setState('session-expired', 'Session 已過期，請重新登入'); return null; }
+    refreshPromiseRT = client.ensureSession().then(function (r) {
+      refreshPromiseRT = null;
+      if (r && r.ok && r.session) {
+        lastToken = r.session.access_token;
+        if (ws && ws.readyState === 1) {
+          try { ws.send(JSON.stringify({ topic: 'realtime:public:' + SYNC_TABLE, event: 'access_token', payload: { access_token: r.session.access_token }, ref: nextRef() })); } catch (e) {}
+          setState('subscribed', '已訂閱即時同步');
+        } else { start(); }
+      } else {
+        setState('session-expired', 'Session 已過期，請重新登入');
+      }
+      return r;
+    }).catch(function () {
+      refreshPromiseRT = null;
+      setState('session-expired', 'Session 已過期，請重新登入');
+    });
+    return refreshPromiseRT;
+  }
+
   function setState(s, msg) {
     state = s;
     message = msg || '';
@@ -465,6 +501,7 @@ function createRealtime(options) {
         return;
       }
       if (ss === 'expired') {
+        if (hasRefresh(session)) { tryRefreshSession(); return; }
         stop();
         setState('session-expired', 'Session 已過期');
         return;
@@ -508,7 +545,7 @@ function createRealtime(options) {
       var nowSec = Math.floor(_now() / 1000);
       var ss = sessionState(session, nowSec);
       if (ss === 'none') { setState('not-logged-in', '已登出'); return; }
-      if (ss === 'expired') { setState('session-expired', 'Session 已過期'); return; }
+      if (ss === 'expired') { if (hasRefresh(session)) { tryRefreshSession(); } else { setState('session-expired', 'Session 已過期'); } return; }
       connect();
     }, delay);
   }
@@ -579,6 +616,7 @@ function createRealtime(options) {
       return;
     }
     if (ss === 'expired') {
+      if (hasRefresh(session)) { tryRefreshSession(); return; }
       setState('session-expired', 'Session 已過期，請重新登入');
       return;
     }
@@ -615,6 +653,8 @@ function createRealtime(options) {
     var ss = sessionState(session, nowSec);
     if (ss === 'valid') {
       start();
+    } else if (ss === 'expired' && hasRefresh(session)) {
+      tryRefreshSession();
     } else if (ss === 'expired') {
       setState('session-expired', 'Session 已過期，請重新登入');
     } else {
@@ -641,8 +681,10 @@ function createRealtime(options) {
     var session = loadSession(storage);
     var nowSec = Math.floor(_now() / 1000);
     var ss = sessionState(session, nowSec);
-    if (ss === 'valid' && (state === 'not-logged-in' || state === 'session-expired' || state === 'idle')) {
+    if (ss === 'valid' && (state === 'not-logged-in' || state === 'session-expired' || state === 'idle' || state === 'refreshing')) {
       start();
+    } else if (ss === 'expired' && hasRefresh(session) && state !== 'subscribed' && state !== 'connecting' && state !== 'refreshing') {
+      tryRefreshSession();
     } else if (ss === 'none' && state !== 'not-logged-in' && state !== 'idle' && state !== 'stopped') {
       stop();
       setState('not-logged-in', '已登出');
@@ -701,6 +743,7 @@ function createRealtime(options) {
     'idle': '待機',
     'not-logged-in': '未登入待命',
     'session-expired': 'Session 過期',
+    'refreshing': '重新連線中',
     'connecting': '連線中',
     'subscribed': '已連線',
     'reconnecting': '重連中',

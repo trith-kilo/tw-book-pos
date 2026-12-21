@@ -251,6 +251,7 @@
       getConfig: cfg,
       saveConfig: function (c) { return saveConfig(storage, c); },
       getSession: function () { return loadSession(storage); },
+      ensureSession: ensureSession, /* FLOAT-SYNC-FIX：供 realtime 主動續期 */
       isLoggedIn: function () { return sessionState(loadSession(storage)) !== 'none'; },
       signIn: async function (email, password) {
         var r = await auth().signIn(email, password);
