@@ -54,8 +54,9 @@
     'idle': '待機',
     'not-logged-in': '未登入待命',
     'session-expired': 'Session 過期',
+    'refreshing': '重新連線中',
     'connecting': '連線中',
-    'subscribed': '已連線（已訂閱）',
+    'subscribed': '已連線',
     'reconnecting': '重連中',
     'join-error': '加入失敗',
     'stopped': '已停止',
@@ -172,12 +173,15 @@
     switch (state) {
       case 'subscribed':
         if (status && status.lastEventAt) {
-          return { level: 'ok', title: '已連線，且已收到事件', showPublicationHint: false,
+          return { level: 'ok', title: '已連線', showPublicationHint: false,
             hint: '即時同步運作中。最後事件 ' + status.lastEventAt + '。' };
         }
-        return { level: 'ok', title: '已連線（已訂閱），尚未收到事件', showPublicationHint: true,
+        return { level: 'ok', title: '已連線', showPublicationHint: true,
           hint: '訂閱成功不代表 publication 已開通。請在另一裝置改一筆資料並確認已上傳；' +
             '若仍無事件，檢查 publication 是否已加入 ' + SYNC_TABLE + '。' };
+      case 'refreshing':
+        return { level: 'warn', title: '重新連線中', showPublicationHint: false,
+          hint: '登入續期中，稍候自動連線。' };
       case 'connecting':
         return { level: 'warn', title: '連線中', showPublicationHint: false,
           hint: '正在建立 WebSocket 並加入頻道，稍候再看；長時間停在此狀態請按「測試連線」。' };
@@ -472,10 +476,29 @@
 
     refresh();
 
+    /* 第4階修復：左欄狀態條與膠囊同源輪詢（膠囊靠 onStatus 即時更新，
+       本面板原只在掛載/展開/測試後 refresh，連線成功後標題停在連線中）。
+       pollMs 預設 2000，0 關閉；setIntervalImpl/clearIntervalImpl 可注入測試；
+       分頁隱藏時跳過（document.hidden），回前景下一輪即補。 */
+    var pollMs = opts.pollMs != null ? Number(opts.pollMs) : 2000;
+    var _setInterval = opts.setIntervalImpl ||
+      (typeof setInterval !== 'undefined' ? setInterval : null);
+    var _clearInterval = opts.clearIntervalImpl ||
+      (typeof clearInterval !== 'undefined' ? clearInterval : null);
+    var pollTimer = null;
+    if (_setInterval && isFinite(pollMs) && pollMs > 0) {
+      pollTimer = _setInterval(function () {
+        if (doc.hidden) return;
+        try { refresh(); } catch (e) { /* 輪詢失敗不中斷面板 */ }
+      }, Math.max(500, pollMs));
+    }
+
     return {
       panel: panel,
       refresh: refresh,
       destroy: function () {
+        if (pollTimer != null && _clearInterval) _clearInterval(pollTimer);
+        pollTimer = null;
         if (panel.parentNode) panel.parentNode.removeChild(panel);
       }
     };
@@ -693,12 +716,35 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
     });
     assert.ok(mounted && mounted.panel);
     var allText = JSON.stringify(mounted.panel, function (k, v) { return k === 'parentNode' ? undefined : v; });
-    assert.ok(allText.indexOf('已連線（已訂閱），尚未收到事件') > -1);
+    assert.ok(allText.indexOf('Realtime 狀態：已連線') > -1);
     assert.ok(allText.indexOf('alter publication') > -1);
     assert.ok(allText.indexOf('TOKEN_SHOULD_NOT_LEAK') === -1);
     mounted.destroy();
     assert.strictEqual(fakeDoc.body.children.length, 0);
     pass('狀態面板 mount/判讀/SQL 顯示/不洩 token/destroy');
+
+    // 10 輪詢：狀態 connecting→subscribed，左欄標題跟上膠囊；destroy 清 timer；hidden 跳過
+    var fakeDoc2 = { body: fakeEl('body'), hidden: false,
+      createElement: function (tag) { return fakeEl(tag); },
+      getElementById: function () { return null; } };
+    var curState = 'connecting', timers = [], cleared = [];
+    var mounted2 = mod.mountRealtimeStatusPanel({
+      document: fakeDoc2, storage: panelStorage,
+      getStatus: function () { return { state: curState, lastEventAt: null }; },
+      setIntervalImpl: function (fn, ms) { timers.push({ fn: fn, ms: ms }); return timers.length; },
+      clearIntervalImpl: function (id) { cleared.push(id); }
+    });
+    assert.strictEqual(timers.length, 1); assert.strictEqual(timers[0].ms, 2000);
+    var titleOf = function (m) { return m.panel.children[0].textContent; };
+    assert.ok(titleOf(mounted2).indexOf('連線中') > -1, titleOf(mounted2));
+    curState = 'subscribed'; timers[0].fn();
+    assert.strictEqual(titleOf(mounted2), '📡 Realtime 狀態：已連線');
+    curState = 'reconnecting'; fakeDoc2.hidden = true; timers[0].fn();
+    assert.strictEqual(titleOf(mounted2), '📡 Realtime 狀態：已連線', 'hidden 跳過');
+    fakeDoc2.hidden = false; timers[0].fn();
+    assert.ok(titleOf(mounted2).indexOf('重連中') > -1, '斷線如實顯示');
+    mounted2.destroy(); assert.deepStrictEqual(cleared, [1], 'destroy 清 timer');
+    pass('輪詢同步標題（連線中→已連線→重連中）、hidden 跳過、destroy 清 timer');
 
     console.log('ALL PASS (' + n + ')');
   })().catch(function (e) { console.error('SELF-TEST FAILED:', e); process.exit(1); });

@@ -13891,7 +13891,7 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
     'session-expired': 'Session 過期',
     'refreshing': '重新連線中',
     'connecting': '連線中',
-    'subscribed': '已連線（已訂閱）',
+    'subscribed': '已連線',
     'reconnecting': '重連中',
     'join-error': '加入失敗',
     'stopped': '已停止',
@@ -14008,12 +14008,15 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
     switch (state) {
       case 'subscribed':
         if (status && status.lastEventAt) {
-          return { level: 'ok', title: '已連線，且已收到事件', showPublicationHint: false,
+          return { level: 'ok', title: '已連線', showPublicationHint: false,
             hint: '即時同步運作中。最後事件 ' + status.lastEventAt + '。' };
         }
-        return { level: 'ok', title: '已連線（已訂閱），尚未收到事件', showPublicationHint: true,
+        return { level: 'ok', title: '已連線', showPublicationHint: true,
           hint: '訂閱成功不代表 publication 已開通。請在另一裝置改一筆資料並確認已上傳；' +
             '若仍無事件，檢查 publication 是否已加入 ' + SYNC_TABLE + '。' };
+      case 'refreshing':
+        return { level: 'warn', title: '重新連線中', showPublicationHint: false,
+          hint: '登入續期中，稍候自動連線。' };
       case 'connecting':
         return { level: 'warn', title: '連線中', showPublicationHint: false,
           hint: '正在建立 WebSocket 並加入頻道，稍候再看；長時間停在此狀態請按「測試連線」。' };
@@ -14248,7 +14251,7 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
     }
 
     var panel = el('div', 'rtStatusPanel', null,
-      'position:fixed;bottom:16px;left:8px;width:300px;max-width:92vw;max-height:90vh;overflow:auto;' +
+      'position:fixed;bottom:12px;left:12px;width:300px;max-width:92vw;max-height:90vh;overflow:auto;' +
       'z-index:9997;background:#fff;border:1px solid #e1e1e1;box-shadow:0 4px 12px rgba(0,0,0,.15);' +
       'font-family:system-ui,sans-serif;color:#333;');
     var title = el('button', 'rtStatusToggle', '📡 Realtime 狀態', 
@@ -14308,10 +14311,29 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
 
     refresh();
 
+    /* 第4階修復：左欄狀態條與膠囊同源輪詢（膠囊靠 onStatus 即時更新，
+       本面板原只在掛載/展開/測試後 refresh，連線成功後標題停在連線中）。
+       pollMs 預設 2000，0 關閉；setIntervalImpl/clearIntervalImpl 可注入測試；
+       分頁隱藏時跳過（document.hidden），回前景下一輪即補。 */
+    var pollMs = opts.pollMs != null ? Number(opts.pollMs) : 2000;
+    var _setInterval = opts.setIntervalImpl ||
+      (typeof setInterval !== 'undefined' ? setInterval : null);
+    var _clearInterval = opts.clearIntervalImpl ||
+      (typeof clearInterval !== 'undefined' ? clearInterval : null);
+    var pollTimer = null;
+    if (_setInterval && isFinite(pollMs) && pollMs > 0) {
+      pollTimer = _setInterval(function () {
+        if (doc.hidden) return;
+        try { refresh(); } catch (e) { /* 輪詢失敗不中斷面板 */ }
+      }, Math.max(500, pollMs));
+    }
+
     return {
       panel: panel,
       refresh: refresh,
       destroy: function () {
+        if (pollTimer != null && _clearInterval) _clearInterval(pollTimer);
+        pollTimer = null;
         if (panel.parentNode) panel.parentNode.removeChild(panel);
       }
     };
@@ -14529,17 +14551,39 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
     });
     assert.ok(mounted && mounted.panel);
     var allText = JSON.stringify(mounted.panel, function (k, v) { return k === 'parentNode' ? undefined : v; });
-    assert.ok(allText.indexOf('已連線（已訂閱），尚未收到事件') > -1);
+    assert.ok(allText.indexOf('Realtime 狀態：已連線') > -1);
     assert.ok(allText.indexOf('alter publication') > -1);
     assert.ok(allText.indexOf('TOKEN_SHOULD_NOT_LEAK') === -1);
     mounted.destroy();
     assert.strictEqual(fakeDoc.body.children.length, 0);
     pass('狀態面板 mount/判讀/SQL 顯示/不洩 token/destroy');
 
+    // 10 輪詢：狀態 connecting→subscribed，左欄標題跟上膠囊；destroy 清 timer；hidden 跳過
+    var fakeDoc2 = { body: fakeEl('body'), hidden: false,
+      createElement: function (tag) { return fakeEl(tag); },
+      getElementById: function () { return null; } };
+    var curState = 'connecting', timers = [], cleared = [];
+    var mounted2 = mod.mountRealtimeStatusPanel({
+      document: fakeDoc2, storage: panelStorage,
+      getStatus: function () { return { state: curState, lastEventAt: null }; },
+      setIntervalImpl: function (fn, ms) { timers.push({ fn: fn, ms: ms }); return timers.length; },
+      clearIntervalImpl: function (id) { cleared.push(id); }
+    });
+    assert.strictEqual(timers.length, 1); assert.strictEqual(timers[0].ms, 2000);
+    var titleOf = function (m) { return m.panel.children[0].textContent; };
+    assert.ok(titleOf(mounted2).indexOf('連線中') > -1, titleOf(mounted2));
+    curState = 'subscribed'; timers[0].fn();
+    assert.strictEqual(titleOf(mounted2), '📡 Realtime 狀態：已連線');
+    curState = 'reconnecting'; fakeDoc2.hidden = true; timers[0].fn();
+    assert.strictEqual(titleOf(mounted2), '📡 Realtime 狀態：已連線', 'hidden 跳過');
+    fakeDoc2.hidden = false; timers[0].fn();
+    assert.ok(titleOf(mounted2).indexOf('重連中') > -1, '斷線如實顯示');
+    mounted2.destroy(); assert.deepStrictEqual(cleared, [1], 'destroy 清 timer');
+    pass('輪詢同步標題（連線中→已連線→重連中）、hidden 跳過、destroy 清 timer');
+
     console.log('ALL PASS (' + n + ')');
   })().catch(function (e) { console.error('SELF-TEST FAILED:', e); process.exit(1); });
 }
-
 </script>
 <script>/* next-backup-perf.js */
 /**
@@ -16610,7 +16654,8 @@ var h=document.createElement('div');h.id='n15TabHint';h.textContent='← 左右�
 </script>
 <script src="next-invoice-import.js"></script>
 <script src="next-marketing-schedule.js"></script>
-<script>document.addEventListener('DOMContentLoaded',function(){try{if(window.NextInvoiceImport){var d=document.createElement('div');d.id='invoiceImportPanel';document.body.appendChild(d);NextInvoiceImport.mount(d,{storage:localStorage});}}catch(e){}try{if(window.NextMarketingSchedule){var d2=document.createElement('div');d2.id='marketingSchedulePanel';document.body.appendChild(d2);NextMarketingSchedule.mount(d2,{storage:localStorage});}}catch(e){}});</script>
+<script src="next-safety-stock.js"></script>
+<script>document.addEventListener('DOMContentLoaded',function(){try{if(window.NextInvoiceImport){var d=document.createElement('div');d.id='invoiceImportPanel';document.body.appendChild(d);NextInvoiceImport.mount(d,{storage:localStorage});}}catch(e){}try{if(window.NextMarketingSchedule){var d2=document.createElement('div');d2.id='marketingSchedulePanel';document.body.appendChild(d2);NextMarketingSchedule.mount(d2,{storage:localStorage});}}catch(e){}try{if(window.NextSafetyStock){var d3=document.createElement('div');d3.id='safetyStockPanel';document.body.appendChild(d3);NextSafetyStock.mount(d3,{storage:localStorage});}}catch(e){}});</script>
 <style>/* FLOAT-SYNC-FIX2 浮動面板裁切第二輪：高 specificity + bottom 16 + JS clamp 兜底 */
 body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}
 html body>#sbSyncPanel,html body>#autoSyncPanel,html body>#rtStatusPanel,html body>#backupPerfPanel{position:fixed !important;top:auto !important;bottom:calc(16px + env(safe-area-inset-bottom,0px)) !important;margin:0 !important;transform:none !important;border-radius:8px !important;max-height:calc(100dvh - 32px) !important;overflow:auto !important}
