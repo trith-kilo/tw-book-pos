@@ -261,6 +261,15 @@ function mountAdmin(doc, storage) {
   tabs.appendChild(tab);
   const panel = doc.createElement('div');
   panel.id = 'panel-logistics'; panel.className = 'tab-panel card';
+  if (!doc.getElementById('lgFloatAvoidStyle')) {
+    const lgStyle = doc.createElement('style'); lgStyle.id = 'lgFloatAvoidStyle';
+    lgStyle.textContent = '#panel-logistics{box-sizing:border-box;padding-right:24px}'
+      + '#panel-logistics input,#panel-logistics select,#panel-logistics textarea{max-width:100%;box-sizing:border-box}'
+      + '#panel-logistics #lgList>div{box-sizing:border-box;overflow-wrap:anywhere}'
+      + '@media(max-width:1100px){#panel-logistics{padding-right:170px}}'
+      + '@media(max-width:640px){#panel-logistics{padding-right:150px}#panel-logistics label{display:block;margin:6px 0}}';
+    (doc.head || doc.body).appendChild(lgStyle);
+  }
   const reports = doc.getElementById('panel-reports');
   if (reports && reports.parentNode) reports.parentNode.insertBefore(panel, reports.nextSibling);
   else doc.body.appendChild(panel);
@@ -366,7 +375,7 @@ function mountMobile(el, storage) {
   storage = storage || root.localStorage;
   if (!el) return null;
   el.innerHTML = '<h2>物流查詢</h2><p>輸入追蹤號／收件人／電話／物流單號（只讀查詢，不改狀態）。</p>'
-    + '<input id="lgmQ" placeholder="追蹤號/收件人/電話" style="width:70%"> <button type="button" id="lgmBtn">查詢</button><div id="lgmResult"></div>';
+    + '<input id="lgmQ" placeholder="追蹤號/收件人/電話" style="width:100%;box-sizing:border-box"> <button type="button" id="lgmBtn">查詢</button><div id="lgmResult"></div>';
   const run = () => {
     const r = loadArr(storage, SHIPKEY);
     const out = el.querySelector('#lgmResult');
