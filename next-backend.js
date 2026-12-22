@@ -540,7 +540,7 @@
           payload: { value: filtered[k] },
           updated_at: nowISO,
           device_id: deviceId,
-          version: 1
+          version: Date.now()
         };
       });
 

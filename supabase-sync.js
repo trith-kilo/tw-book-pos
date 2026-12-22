@@ -265,21 +265,43 @@
         clearSession(storage);
         return { ok: true, message: '已登出' };
       },
-      pushSnapshot: async function () {
+      pushSnapshot: async function (opts) {
+        // NEXT19 R3 CAS：先讀遠端 version，逐列 PATCH eq version 條件更新；
+        // 0 列=他裝置已更新→衝突清單回報不覆寫（opts.force 才覆寫，須 UI 明確確認）。
         var store = collectLocal();
         var keys = Object.keys(store);
         var nowISO = new Date().toISOString();
-        var rows = keys.map(function (k) {
-          return { id: k, payload: { value: store[k] }, updated_at: nowISO, device_id: deviceId, version: 1 };
-        });
-        var r = await rest('/rest/v1/' + SYNC_TABLE + '?on_conflict=id', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify(rows)
-        });
-        if (!r.ok) return r;
-        if (!r.res.ok) return { ok: false, message: '上傳失敗 HTTP ' + r.res.status };
-        return { ok: true, message: '上傳完成 ' + keys.length + ' 項', pushed: keys };
+        var cur = await rest('/rest/v1/' + SYNC_TABLE + '?select=id,version', { method: 'GET' });
+        if (!cur.ok) return cur;
+        if (!cur.res.ok) return { ok: false, message: '讀取遠端版本失敗 HTTP ' + cur.res.status };
+        var remote = {};
+        (await cur.res.json().catch(function () { return []; })).forEach(function (row) { remote[row.id] = row.version; });
+        var pushed = [], conflicts = [], failed = [];
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          var body = { payload: { value: store[k] }, updated_at: nowISO, device_id: deviceId };
+          var r;
+          if (remote[k] == null) {
+            r = await rest('/rest/v1/' + SYNC_TABLE, { method: 'POST',
+              headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+              body: JSON.stringify(Object.assign({ id: k, version: 1 }, body)) });
+          } else {
+            body.version = (Number(remote[k]) || 0) + 1;
+            var q = '/rest/v1/' + SYNC_TABLE + '?id=eq.' + encodeURIComponent(k) +
+              ((opts && opts.force) ? '' : '&version=eq.' + encodeURIComponent(remote[k]));
+            r = await rest(q, { method: 'PATCH',
+              headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+              body: JSON.stringify(body) });
+          }
+          if (!r.ok) { failed.push(k); continue; }
+          if (!r.res.ok) { failed.push(k + '(HTTP ' + r.res.status + ')'); continue; }
+          var rows = await r.res.json().catch(function () { return []; });
+          if (Array.isArray(rows) && rows.length === 0) conflicts.push(k); else pushed.push(k);
+        }
+        if (conflicts.length) return { ok: false, conflict: true, conflicts: conflicts, pushed: pushed,
+          message: '衝突：' + conflicts.length + ' 項已被其他裝置更新，未覆寫（' + conflicts.join('、') + '）。請先下載同步再上傳，或確認後強制覆寫。' };
+        if (failed.length) return { ok: false, pushed: pushed, message: '上傳失敗 ' + failed.length + ' 項：' + failed.join('、') };
+        return { ok: true, message: '上傳完成 ' + pushed.length + ' 項（CAS version 條件更新）', pushed: pushed };
       },
       pullSnapshot: async function (apply) {
         var r = await rest('/rest/v1/' + SYNC_TABLE + '?select=id,payload,updated_at,device_id,version', { method: 'GET' });

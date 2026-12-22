@@ -670,6 +670,19 @@
       </div>
       <input type="hidden" id="supEditId">
       <button class="btn btn-primary" id="supSaveBtn">儲存供應商</button>
+      <h3 style="margin-top:20px">供應商/客戶 CSV 匯入（NEXT19 N1，先 dry-run）</h3>
+      <div class="form-row">
+        <div class="form-group"><label>類型</label><select id="impKind"><option value="supplier">供應商</option><option value="customer">客戶</option></select></div>
+        <div class="form-group"><label>範本</label><button class="btn" id="impTplBtn" type="button">下載範本 CSV</button></div>
+      </div>
+      <textarea id="impCsv" rows="6" style="width:100%;box-sizing:border-box" placeholder="貼上 CSV（含表頭），先按 dry-run 檢查"></textarea>
+      <button class="btn" id="impDryBtn" type="button">dry-run 檢查</button>
+      <button class="btn btn-primary" id="impApplyBtn" type="button">確認匯入（錯誤列跳過）</button>
+      <pre id="impResult" style="white-space:pre-wrap"></pre>
+      <h3 style="margin-top:20px">真庫存 dry-run（NEXT19 N2 前置，只檢查不匯入）</h3>
+      <textarea id="stockCsv" rows="4" style="width:100%;box-sizing:border-box" placeholder="貼上庫存 CSV（條碼,庫存）檢查五類錯誤"></textarea>
+      <button class="btn" id="stockDryBtn" type="button">庫存 dry-run</button>
+      <pre id="stockResult" style="white-space:pre-wrap"></pre>
       <table class="product-table" style="margin-top:16px"><thead><tr><th>名稱</th><th>聯絡人</th><th>電話</th><th>Email</th><th>折數</th><th>操作</th></tr></thead><tbody id="supBody"></tbody></table>
     </div>
 
@@ -706,6 +719,10 @@
         <div class="form-group"><label>退款金額</label><input id="sretAmount" type="number" min="0"></div>
         <div class="form-group"><label>客戶</label><input id="sretCustomer" placeholder="客戶名稱"></div>
         <div class="form-group"><label>原因</label><input id="sretReason"></div>
+        <div class="form-group"><label>原銷售單號（必填）</label><input id="sretSaleId" placeholder="SALE..."></div>
+        <div class="form-group"><label>歷史無原單：例外原因</label><input id="sretLegacyReason" placeholder="僅歷史單填"></div>
+        <div class="form-group"><label>例外核准人</label><input id="sretLegacyBy"></div>
+        <div class="form-group"><label>例外金額上限</label><input id="sretLegacyCap" type="number" min="0"></div>
       </div>
       <button class="btn btn-primary" id="sretSaveBtn">確認銷貨退回</button>
       <table class="product-table" style="margin-top:12px"><thead><tr><th>日期</th><th>商品</th><th>數量</th><th>退款</th><th>客戶</th><th>原因</th></tr></thead><tbody id="sretBody"></tbody></table>
@@ -1391,19 +1408,18 @@
         const i=state.customers.findIndex(x=>x.id===rec.id);
         if(i>=0) state.customers[i]=rec; else state.customers.push(rec); return rec; }
       function salesReturn(state,r){
-        const p=state.catalog[r.barcode]; if(!p) throw new Error('找不到商品');
-        const qty=Number(r.qty); if(!Number.isInteger(qty)||qty<=0) throw new Error('數量須為正整數');
-        const amount=r.amount==null||r.amount==='' ? qty*(Number(p.price)||0) : Number(r.amount);
-        if(!Number.isFinite(amount)||amount<0) throw new Error('退回金額須為有限非負數字');
-        if(amount>qty*(Number(p.price)||0)) throw new Error('退回金額不可超過售價總額 '+(qty*(Number(p.price)||0))+' 元');
-        const soldQty=(state.sales||[]).reduce((a,sale)=>a+(sale.items||[]).filter(it=>it.barcode===r.barcode).reduce((x,it)=>x+(Number(it.qty)||0),0),0);
-        const returnedQty=(state.salesReturns||[]).filter(x=>x.barcode===r.barcode).reduce((a,x)=>a+(Number(x.qty)||0),0);
-        if(qty>soldQty-returnedQty) throw new Error('累計銷退不可超過原銷售：已售'+soldQty+'、已退'+returnedQty+'、可退'+Math.max(0,soldQty-returnedQty));
+        // NEXT19 R2: 銷退綁原單（Next19Core 驗證；模組未載入時 fail-closed 不放行）
+        if(!window.Next19Core) throw new Error('銷退驗證模組未載入，已擋下（fail-closed）');
+        const v=Next19Core.validateSalesReturn(state,r);
+        if(!v.ok) throw new Error(v.error);
+        const p=state.catalog[r.barcode]; const qty=Number(r.qty); const amount=v.amount;
         p.stock+=qty;
         const rec={id:uid('SRET'),date:today(),barcode:r.barcode,title:p.title,qty,amount,
+          saleId:r.saleId||'',legacy:!!v.legacy,audit:v.audit||null,
           customerName:r.customerName||'',reason:r.reason||''};
         state.salesReturns.push(rec);
-        ledger(state,'salesReturn',r.barcode,qty,-amount,rec.id,'銷貨退回 '+rec.customerName);
+        ledger(state,'salesReturn',r.barcode,qty,-amount,rec.id,'銷貨退回 '+(r.saleId?'原單'+r.saleId+' ':'legacy例外 ')+rec.customerName);
+        const last=state.ledger[state.ledger.length-1]; if(last){last.v=2;last.saleId=r.saleId||'';}
         return rec; }
       function receivableBalance(state,customerId){
         return state.receivables.filter(x=>!customerId||x.customerId===customerId)
@@ -1506,7 +1522,7 @@
         poDraftItems.push({barcode:poProduct.value,title:p.title,qty:Number(poQty.value),cost:poCost.value===''?undefined:Number(poCost.value)});renderWarehouse();});
       on('poCreateBtn',()=>{try{WH.createPurchase(whState,poSupplier.value,poDraftItems);poDraftItems=[];whSave();renderWarehouse();showStatus('進貨單已建立，待驗收','valid');}catch(e){showStatus(e.message,'invalid');}});
       on('retSaveBtn',()=>{try{WH.supplierReturn(whState,{supplierId:retSupplier.value,barcode:retProduct.value,qty:retQty.value,kind:retKind.value,note:retNote.value});whSave();refreshAll();showStatus('退貨完成，庫存已扣除','valid');}catch(e){showStatus(e.message,'invalid');}});
-      on('sretSaveBtn',()=>{try{WH.salesReturn(whState,{barcode:sretProduct.value,qty:sretQty.value,amount:sretAmount.value,customerName:sretCustomer.value,reason:sretReason.value});whSave();refreshAll();showStatus('銷貨退回完成，庫存已加回','valid');}catch(e){showStatus(e.message,'invalid');}});
+      on('sretSaveBtn',()=>{try{WH.salesReturn(whState,{barcode:sretProduct.value,qty:sretQty.value,amount:sretAmount.value,customerName:sretCustomer.value,reason:sretReason.value,saleId:(document.getElementById('sretSaleId')||{}).value?document.getElementById('sretSaleId').value.trim():'',legacy:{reason:(document.getElementById('sretLegacyReason')||{}).value||'',approvedBy:(document.getElementById('sretLegacyBy')||{}).value||'',amountCap:(document.getElementById('sretLegacyCap')||{}).value||''}});whSave();refreshAll();showStatus('銷貨退回完成，庫存已加回','valid');}catch(e){showStatus(e.message,'invalid');}});
       on('stocktakeSaveBtn',()=>{try{const actuals={};document.querySelectorAll('[data-stocktake]').forEach(i=>actuals[i.dataset.stocktake]=i.value);
         const rec=WH.stocktake(whState,actuals);whSave();refreshAll();
         document.getElementById('stocktakeResult').textContent='盤點完成，差異項目 '+rec.items.filter(i=>i.diff).length+' 項';
@@ -2248,12 +2264,15 @@ if (typeof module!=='undefined') module.exports=FF_UI;
     }catch(e){showStatus(e.message,'invalid');}});
   click('ffLabelPrintBtn',()=>{const code=$('ffLabelProduct').value;const p=demoProducts[code];if(!p)return;
     const labels=FF_B.labelData(p,code,Number($('ffLabelCopies').value)||1);
-    const bars=code.replace(/\+/g,'').split('').map(d=>`<span style="display:inline-block;width:${2+Number(d)%3}px;height:36px;background:#000;margin-right:2px"></span>`).join('');
+    // NEXT19 N3 真 EAN-13 SVG（非法碼顯示錯誤標籤，不印假條碼）
+    const bars=(window.NextEan13&&NextEan13.isValidEan13(code.replace(/\+.*$/,'')))
+      ? NextEan13.renderSvg(code.replace(/\+.*$/,''),{width:220,height:70})
+      : '<div style="color:#c00;border:1px solid #c00;padding:6px">非有效 EAN-13，無法產生真條碼</div>';
     const w=window.open('','','height=700,width=600');
     if(!w)return showStatus('無法開啟列印視窗，請允許彈出視窗','invalid');
     w.document.write(`<html><head><title>條碼標籤</title><style>body{font-family:"Noto Sans TC",sans-serif}.label{display:inline-block;border:1px solid #999;padding:10px;margin:6px;width:180px;text-align:center}@media print{button{display:none}}</style></head><body>
       ${labels.map(l=>`<div class="label"><div>${esc(l.title)}</div><div style="font-size:20px;font-weight:700">${l.price}元</div><div>${bars}</div><div>${esc(l.barcode)}</div></div>`).join('')}
-      <p>條紋為模擬圖形，非真 EAN-13 編碼；條碼文字可手動輸入。</p><button onclick="window.print()">列印</button>
+      <p>真 EAN-13 編碼（NEXT19）；實印掃碼驗證待印表機實測。</p><button onclick="window.print()">列印</button>
 
 </body></html>`);
     w.document.close();});
@@ -3435,7 +3454,7 @@ render();
           payload: { value: filtered[k] },
           updated_at: nowISO,
           device_id: deviceId,
-          version: 1
+          version: Date.now()
         };
       });
 
@@ -4816,21 +4835,80 @@ renderNext();
         clearSession(storage);
         return { ok: true, message: '已登出' };
       },
-      pushSnapshot: async function () {
+      pushSnapshot: async function (opts) {
+
+        // NEXT19 R3 CAS：先讀遠端 version，逐列 PATCH eq version 條件更新；
+
+        // 0 列=他裝置已更新→衝突清單回報不覆寫（opts.force 才覆寫，須 UI 明確確認）。
+
         var store = collectLocal();
+
         var keys = Object.keys(store);
+
         var nowISO = new Date().toISOString();
-        var rows = keys.map(function (k) {
-          return { id: k, payload: { value: store[k] }, updated_at: nowISO, device_id: deviceId, version: 1 };
-        });
-        var r = await rest('/rest/v1/' + SYNC_TABLE + '?on_conflict=id', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify(rows)
-        });
-        if (!r.ok) return r;
-        if (!r.res.ok) return { ok: false, message: '上傳失敗 HTTP ' + r.res.status };
-        return { ok: true, message: '上傳完成 ' + keys.length + ' 項', pushed: keys };
+
+        var cur = await rest('/rest/v1/' + SYNC_TABLE + '?select=id,version', { method: 'GET' });
+
+        if (!cur.ok) return cur;
+
+        if (!cur.res.ok) return { ok: false, message: '讀取遠端版本失敗 HTTP ' + cur.res.status };
+
+        var remote = {};
+
+        (await cur.res.json().catch(function () { return []; })).forEach(function (row) { remote[row.id] = row.version; });
+
+        var pushed = [], conflicts = [], failed = [];
+
+        for (var i = 0; i < keys.length; i++) {
+
+          var k = keys[i];
+
+          var body = { payload: { value: store[k] }, updated_at: nowISO, device_id: deviceId };
+
+          var r;
+
+          if (remote[k] == null) {
+
+            r = await rest('/rest/v1/' + SYNC_TABLE, { method: 'POST',
+
+              headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+
+              body: JSON.stringify(Object.assign({ id: k, version: 1 }, body)) });
+
+          } else {
+
+            body.version = (Number(remote[k]) || 0) + 1;
+
+            var q = '/rest/v1/' + SYNC_TABLE + '?id=eq.' + encodeURIComponent(k) +
+
+              ((opts && opts.force) ? '' : '&version=eq.' + encodeURIComponent(remote[k]));
+
+            r = await rest(q, { method: 'PATCH',
+
+              headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+
+              body: JSON.stringify(body) });
+
+          }
+
+          if (!r.ok) { failed.push(k); continue; }
+
+          if (!r.res.ok) { failed.push(k + '(HTTP ' + r.res.status + ')'); continue; }
+
+          var rows = await r.res.json().catch(function () { return []; });
+
+          if (Array.isArray(rows) && rows.length === 0) conflicts.push(k); else pushed.push(k);
+
+        }
+
+        if (conflicts.length) return { ok: false, conflict: true, conflicts: conflicts, pushed: pushed,
+
+          message: '衝突：' + conflicts.length + ' 項已被其他裝置更新，未覆寫（' + conflicts.join('、') + '）。請先下載同步再上傳，或確認後強制覆寫。' };
+
+        if (failed.length) return { ok: false, pushed: pushed, message: '上傳失敗 ' + failed.length + ' 項：' + failed.join('、') };
+
+        return { ok: true, message: '上傳完成 ' + pushed.length + ' 項（CAS version 條件更新）', pushed: pushed };
+
       },
       pullSnapshot: async function (apply) {
         var r = await rest('/rest/v1/' + SYNC_TABLE + '?select=id,payload,updated_at,device_id,version', { method: 'GET' });
@@ -5535,7 +5613,7 @@ renderNext();
           payload: { value: localData[keys[i]] },
           updated_at: nowISO,
           device_id: deviceId,
-          version: 1
+          version: Date.now()
         });
       }
 
@@ -16656,6 +16734,19 @@ var h=document.createElement('div');h.id='n15TabHint';h.textContent='← 左右�
 <script src="next-marketing-schedule.js"></script>
 <script src="next-safety-stock.js"></script>
 <script src="next-logistics.js"></script>
+<script src="next19-core.js"></script>
+<script src="next-ean13.js"></script>
+<script src="next-cas.js"></script>
+<script src="next-import-partners.js"></script>
+<script>document.addEventListener('DOMContentLoaded',function(){
+function $(id){return document.getElementById(id);}
+function show(el,r){if(el)el.textContent=JSON.stringify(r,null,2);}
+if($('impTplBtn'))$('impTplBtn').onclick=function(){if(!window.NextImportPartners)return;var csv=NextImportPartners.templateCsv($('impKind').value);var a=document.createElement('a');a.href='data:text/csv;charset=utf-8-bom,'+encodeURIComponent(csv);a.download=$('impKind').value+'-template.csv';a.click();};
+if($('impDryBtn'))$('impDryBtn').onclick=function(){show($('impResult'),NextImportPartners.importPartners(localStorage,$('impKind').value,$('impCsv').value,{dryRun:true}));};
+if($('impApplyBtn'))$('impApplyBtn').onclick=function(){var r=NextImportPartners.importPartners(localStorage,$('impKind').value,$('impCsv').value,{});show($('impResult'),r);if(r.ok)location.reload();};
+if($('stockDryBtn'))$('stockDryBtn').onclick=function(){var cat={};try{cat=JSON.parse(localStorage.getItem('twBookPosCatalogV1')||'{}');}catch(e){}show($('stockResult'),NextImportPartners.dryRunStock($('stockCsv').value,cat));};
+});</script>
+
 <script>document.addEventListener('DOMContentLoaded',function(){try{if(window.NextLogistics)NextLogistics.mountAdmin(document,localStorage);}catch(e){}});</script>
 <script>document.addEventListener('DOMContentLoaded',function(){try{if(window.NextInvoiceImport){var d=document.createElement('div');d.id='invoiceImportPanel';document.body.appendChild(d);NextInvoiceImport.mount(d,{storage:localStorage});}}catch(e){}try{if(window.NextMarketingSchedule){var d2=document.createElement('div');d2.id='marketingSchedulePanel';document.body.appendChild(d2);NextMarketingSchedule.mount(d2,{storage:localStorage});}}catch(e){}try{if(window.NextSafetyStock){var d3=document.createElement('div');d3.id='safetyStockPanel';document.body.appendChild(d3);NextSafetyStock.mount(d3,{storage:localStorage});}}catch(e){}});</script>
 <style>/* FLOAT-SYNC-FIX2 浮動面板裁切第二輪：高 specificity + bottom 16 + JS clamp 兜底 */

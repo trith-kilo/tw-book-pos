@@ -458,7 +458,7 @@
           payload: { value: localData[keys[i]] },
           updated_at: nowISO,
           device_id: deviceId,
-          version: 1
+          version: Date.now()
         });
       }
 
