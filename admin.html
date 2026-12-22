@@ -16655,6 +16655,8 @@ var h=document.createElement('div');h.id='n15TabHint';h.textContent='← 左右�
 <script src="next-invoice-import.js"></script>
 <script src="next-marketing-schedule.js"></script>
 <script src="next-safety-stock.js"></script>
+<script src="next-logistics.js"></script>
+<script>document.addEventListener('DOMContentLoaded',function(){try{if(window.NextLogistics)NextLogistics.mountAdmin(document,localStorage);}catch(e){}});</script>
 <script>document.addEventListener('DOMContentLoaded',function(){try{if(window.NextInvoiceImport){var d=document.createElement('div');d.id='invoiceImportPanel';document.body.appendChild(d);NextInvoiceImport.mount(d,{storage:localStorage});}}catch(e){}try{if(window.NextMarketingSchedule){var d2=document.createElement('div');d2.id='marketingSchedulePanel';document.body.appendChild(d2);NextMarketingSchedule.mount(d2,{storage:localStorage});}}catch(e){}try{if(window.NextSafetyStock){var d3=document.createElement('div');d3.id='safetyStockPanel';document.body.appendChild(d3);NextSafetyStock.mount(d3,{storage:localStorage});}}catch(e){}});</script>
 <style>/* FLOAT-SYNC-FIX2 浮動面板裁切第二輪：高 specificity + bottom 16 + JS clamp 兜底 */
 body{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px)) !important}

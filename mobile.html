@@ -5430,7 +5430,10 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
    作者: 🐧QQ團 deepseek-v4.1-flash 產出 registerServiceWorker/isStandalone/createInstallPrompt（原樣，
    credit 0）；shouldShowInstall/initPWA/自動初始化/自測由 PM 組裝。
    PM 整合：四頁 <head> 加 <link rel="manifest" href="manifest.webmanifest">
-   <meta name="theme-color" content="#1e3a8a">，</body> 前加 <script src="next-pwa.js"><\/script>
+   <meta name="theme-color" content="#1e3a8a">，<div id="logisticsMobilePanel" style="margin:16px"></div>
+<script src="next-logistics.js"></script>
+<script>document.addEventListener('DOMContentLoaded',function(){try{if(window.NextLogistics)NextLogistics.mountMobile(document.getElementById('logisticsMobilePanel'),localStorage);}catch(e){}});</script>
+</body> 前加 <script src="next-pwa.js"><\/script>
    （本檔會自動註冊 sw.js 並把安裝控制器放 window.NextPWAInstall，UI 按鈕呼叫 promptInstall()）。
    限制：Service Worker 需 https 或 localhost（GitHub Pages 可，file:// 不行）；iOS Safari 無
    beforeinstallprompt，須手動「加入主畫面」。 */
