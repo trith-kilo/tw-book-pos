@@ -79,6 +79,9 @@ owner 未指派者派工時由 PM 填入並更新本表；審查席位依 TEAM-M
 | `next12-rls-check.js` | 安全 | R0 | PM（未指派，派工時填） | RLS 本機模擬預檢 | — |
 | `next19-core.js` | 核心 | R0 | R軍團（NEXT19施工） | 銷退/ledger 規格純邏輯（寫入由四頁執行） | twBookPosDeviceTagV1 |
 | `next20-regression.js` | 測試 | R0 | C團（NEXT20 A2施工） | 推版前回歸彙整（selftest/不變量/語法/secret/差集/python），不連網不寫資料（假 storage） | — |
+| `next21-ui-regression.js` | 測試 | R0 | NEXT21 V2施工 | 四頁靜態+假DOM UI回歸（語法/關鍵元素/分頁/540·1534 CSS/模組引用），不連網不寫資料 | — |
+| `next21-reconcile.js` | 測試 | R0 | NEXT21 R1施工 | 種子固定模擬銷貨→銷退→ledger→庫存四向對帳抽樣+差異分類，不連網不寫資料 | — |
+| `next21-master-cleanse.js` | 主檔淨化 | R0 | NEXT21 R2施工 | 供客主檔淨化 dry-run（正規化建議/去重候選/例外佇列/前後合格率/audit 結構），唯讀不寫真資料，套用另走 R2 核准+備份 gate | — |
 
 ## 非 next-* 但同等管制
 
