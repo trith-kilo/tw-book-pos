@@ -5,7 +5,7 @@
          其他（API/跨域/非 GET）network-only，不攔截，Supabase/LINE 等請求不受影響。
    ⚠️ 每次推新版四頁或 next-*.js 後，PM 須把 CACHE_NAME 版本 +1，否則 cache-first 的舊 JS 不會更新。 */
 'use strict';
-var CACHE_NAME = 'tw-book-pos-v7';
+var CACHE_NAME = 'tw-book-pos-v8';
 var PRECACHE_URLS = [
   './', 'index.html', 'admin.html', 'shop.html', 'mobile.html',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'covers.js',
@@ -17,7 +17,7 @@ var PRECACHE_URLS = [
   './next-perf.js',
   './next-golive-final.js',
   './next-line-golive.js',
-  './next-shop-ux.js', 'next-logistics.js', 'next19-core.js', 'next-ean13.js', 'next-cas.js', 'next-import-partners.js',
+  './next-shop-ux.js', 'next-logistics.js', 'next19-core.js', 'next-ean13.js', 'next-cas.js', 'next-import-partners.js', 'next-contract.js',
 ];
 
 /* --- deepseek-v4.1-flash 產出（原樣） --- */

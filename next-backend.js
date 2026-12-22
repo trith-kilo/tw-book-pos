@@ -52,6 +52,28 @@
 
   // ─── 常數 ────────────────────────────────────────────────────────────────
   var CONFIG_KEY = 'twBookPosBackendConfigV1';
+  /* NEXT20 P0 契約接線（fail-open）：push 結果過 next-contract.js checkWrite 邊界
+     （supabase 表 tw_book_pos_sync）＋ logLine 結構化 log（遮罩、只記筆數）。
+     契約模組缺席/拋錯/邊界不符一律只 console.warn，不擋同步——不可因契約壞掉斷同步。 */
+  function _contractLog(counts, code, message) {
+    try {
+      var C = (typeof globalThis !== 'undefined') ? globalThis.NextContract : null;
+      if (!C || typeof C.checkWrite !== 'function' || typeof C.logLine !== 'function') {
+        if (typeof console !== 'undefined' && console.warn)
+          console.warn('[next-contract] 契約模組缺席，fail-open 不擋同步（module=next-backend）');
+        return;
+      }
+      var chk = C.checkWrite('next-backend', { kind: 'supabase', table: 'tw_book_pos_sync' });
+      var boundaryOk = !!(chk && chk.ok);
+      if (typeof console !== 'undefined' && console.log)
+        console.log(C.logLine({ module: 'next-backend', counts: counts || {},
+          code: boundaryOk ? code : ((chk && chk.code) || 'E_BOUNDARY'),
+          message: boundaryOk ? message
+            : 'checkWrite 邊界警告（fail-open 不擋同步）：' + ((chk && chk.message) || '') }));
+    } catch (e) {
+      try { console.warn('[next-contract] 契約呼叫失敗，fail-open 不擋同步（module=next-backend）：' + (e && e.message)); } catch (_) {}
+    }
+  }
   var QUEUE_KEY = 'twBookPosBackendQueueV1';
   var SESSION_KEY = 'twBookPosSupabaseSessionV1';
   var SYNC_TABLE = 'tw_book_pos_sync';
@@ -513,6 +535,11 @@
       }
     }
 
+    /* NEXT20 A1：逐列 CAS，禁 upsert 無條件覆寫。
+       先讀遠端 id/version/payload：payload 相同跳過（冪等）、新列 POST insert、
+       舊列 PATCH ?id=eq&version=eq，0 列=衝突清單回報不覆寫、不入佇列
+       （重送同一份舊資料不會解衝突，須先 pull/人工處置）。
+       opts.force 僅供使用者明確確認後覆寫。離線/5xx 才入佇列。 */
     async function pushSnapshot(store, opts) {
       opts = opts || {};
       var blocked = authBlock();
@@ -530,52 +557,91 @@
       var filtered = _filterStore(store);
       var keys = Object.keys(filtered);
       if (keys.length === 0) {
-        return { ok: true, pushed: [] };
+        return { ok: true, pushed: [], unchanged: [] };
       }
 
       var nowISO = now().toISOString();
-      var rows = keys.map(function (k) {
-        return {
-          id: k,
-          payload: { value: filtered[k] },
-          updated_at: nowISO,
-          device_id: deviceId,
-          version: Date.now()
-        };
+      var headers = Object.assign({}, _authHeaders(), {
+        'Content-Type': 'application/json',
+        'Prefer': 'return=representation'
       });
-
-      try {
-        var res = await f(url + '/rest/v1/' + SYNC_TABLE + '?on_conflict=id', {
-          method: 'POST',
-          headers: Object.assign({}, _authHeaders(), {
-            'Content-Type': 'application/json',
-            'Prefer': 'resolution=merge-duplicates,return=minimal'
-          }),
-          body: JSON.stringify(rows)
-        });
-
-        if (res.ok) {
-          _lastSyncAt = nowISO;
-          _lastError = null;
-          return { ok: true, pushed: keys };
-        } else {
-          var err = '推送失敗，HTTP ' + res.status;
-          _lastError = err;
-          if (!opts.fromQueue) {
-            enqueue({ type: 'push', store: filtered, queuedAt: nowISO, attempts: 0 });
-            return { ok: false, queued: true, error: err };
-          }
-          return { ok: false, error: err };
-        }
-      } catch (e) {
-        var errMsg = e.message || String(e);
-        _lastError = errMsg;
+      function queueOrFail(err) {
+        _contractLog({ queued: keys.length, pushed: 0, conflicts: 0 }, 'E_OFFLINE', 'push queued/failed: ' + err);
+        _lastError = err;
         if (!opts.fromQueue) {
           enqueue({ type: 'push', store: filtered, queuedAt: nowISO, attempts: 0 });
-          return { ok: false, queued: true, error: errMsg };
+          return { ok: false, queued: true, error: err };
         }
-        return { ok: false, error: errMsg };
+        return { ok: false, error: err };
       }
+
+      var remote = {};
+      try {
+        var cur = await f(url + '/rest/v1/' + SYNC_TABLE + '?select=id,version,payload',
+          { method: 'GET', headers: headers });
+        if (!cur.ok) return queueOrFail('讀取遠端版本失敗，HTTP ' + cur.status);
+        var curRows = (typeof cur.json === 'function')
+          ? await cur.json().catch(function () { return null; }) : null;
+        if (!Array.isArray(curRows)) return queueOrFail('遠端版本回應無法解析，未覆寫');
+        curRows.forEach(function (row) { if (row && row.id) remote[row.id] = row; });
+      } catch (e) {
+        return queueOrFail(e.message || String(e));
+      }
+
+      var pushed = [], conflicts = [], unchanged = [], failed = [];
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        var rrow = remote[k];
+        if (rrow && rrow.payload && rrow.payload.value === filtered[k]) { unchanged.push(k); continue; }
+        var body = { payload: { value: filtered[k] }, updated_at: nowISO, device_id: deviceId };
+        var res;
+        try {
+          if (!rrow) {
+            body.id = k; body.version = 1;
+            res = await f(url + '/rest/v1/' + SYNC_TABLE,
+              { method: 'POST', headers: headers, body: JSON.stringify(body) });
+            if (res.status === 409) { conflicts.push(k); continue; }
+          } else {
+            var ver = (rrow.version == null) ? null : Number(rrow.version);
+            body.version = (ver || 0) + 1;
+            var q = url + '/rest/v1/' + SYNC_TABLE + '?id=eq.' + encodeURIComponent(k) +
+              (opts.force ? '' : (ver == null ? '&version=is.null' : '&version=eq.' + encodeURIComponent(ver)));
+            res = await f(q, { method: 'PATCH', headers: headers, body: JSON.stringify(body) });
+          }
+        } catch (e) {
+          var qf = queueOrFail(e.message || String(e));
+          qf.pushed = pushed; qf.conflicts = conflicts;
+          return qf;
+        }
+        if (!res.ok) { failed.push({ key: k, status: res.status }); continue; }
+        if (res.status === 201 && !rrow) { pushed.push(k); continue; }
+        var rowsBack = (typeof res.json === 'function')
+          ? await res.json().catch(function () { return null; }) : null;
+        if (Array.isArray(rowsBack) && rowsBack.length === 0) conflicts.push(k);
+        else if (rowsBack == null) failed.push({ key: k, status: res.status });
+        else pushed.push(k);
+      }
+
+      if (conflicts.length) {
+        _contractLog({ pushed: pushed.length, conflicts: conflicts.length,
+          unchanged: unchanged.length, failed: failed.length }, 'E_CONFLICT', 'push conflict');
+        _lastError = '版本衝突，未覆寫：' + conflicts.join('、');
+        return { ok: false, conflict: true, conflicts: conflicts, pushed: pushed,
+          unchanged: unchanged, failed: failed,
+          error: '衝突：' + conflicts.length + ' 項已被其他裝置更新，未覆寫（' + conflicts.join('、') + '）' };
+      }
+      if (failed.length) {
+        _contractLog({ pushed: pushed.length, conflicts: 0,
+          unchanged: unchanged.length, failed: failed.length }, 'E_HTTP', 'push failed');
+        var ff = queueOrFail('推送失敗，HTTP ' + failed[0].status);
+        ff.pushed = pushed; ff.failed = failed;
+        return ff;
+      }
+      _contractLog({ pushed: pushed.length, conflicts: 0, unchanged: unchanged.length, failed: 0 },
+        null, 'push ok');
+      _lastSyncAt = nowISO;
+      _lastError = null;
+      return { ok: true, pushed: pushed, unchanged: unchanged };
     }
 
     async function pullSnapshot() {
@@ -681,8 +747,9 @@
           } else {
             // 失敗：attempts+1 保留，停止
             op.attempts = (op.attempts || 0) + 1;
-            _setQueue(q);
-            return { ok: false, flushed: flushed, remaining: q.length };
+            _setQueue(q); /* 含 CAS 衝突：保留佇列待人工處置，不覆寫 */
+            return { ok: false, flushed: flushed, remaining: q.length,
+              conflict: !!result.conflict, conflicts: result.conflicts || [] };
           }
         } else {
           // 未知類型，保留並停止
@@ -830,30 +897,40 @@
       assert.strictEqual(cOff.status().state, 'offline');
       pass('testConnection 成功/401/離線與 headers');
 
-      // 9 pushSnapshot 成功：URL/method/Prefer/body、過濾非 twBookPos key
-      var pushSeen = null;
+      // 9 pushSnapshot CAS 成功：先讀版本、新列逐列 POST insert（禁 upsert）、過濾非 twBookPos key
+      var pushCalls = [];
       var c3 = createBackendClient({ url: URL_OK, anonKey: ANON, deviceId: 'counter-1',
         now: function () { return new Date('2026-12-18T00:00:00.000Z'); },
-        fetchImpl: async function (u, o) { pushSeen = { u: u, o: o }; return { ok: true, status: 201 }; } });
+        fetchImpl: async function (u, o) {
+          pushCalls.push({ u: u, o: o });
+          if (o.method === 'GET') return { ok: true, status: 200, json: async function () { return []; } };
+          return { ok: true, status: 201, json: async function () { return [JSON.parse(o.body)]; } };
+        } });
       var rp = await c3.pushSnapshot({ twBookPosCatalogV1: '{"a":1}', otherKey: 'x', twBookPosSalesV1: [1, 2] });
-      assert.strictEqual(rp.ok, true);
+      assert.strictEqual(rp.ok, true, JSON.stringify(rp));
       assert.deepStrictEqual(rp.pushed.sort(), ['twBookPosCatalogV1', 'twBookPosSalesV1']);
-      assert.strictEqual(pushSeen.u, URL_OK + '/rest/v1/tw_book_pos_sync?on_conflict=id');
-      assert.strictEqual(pushSeen.o.method, 'POST');
-      assert.strictEqual(pushSeen.o.headers.Prefer, 'resolution=merge-duplicates,return=minimal');
-      var rows = JSON.parse(pushSeen.o.body);
-      assert.strictEqual(rows.length, 2);
-      assert.strictEqual(rows[0].device_id, 'counter-1');
-      assert.strictEqual(rows[0].updated_at, '2026-12-18T00:00:00.000Z');
+      assert.strictEqual(pushCalls[0].o.method, 'GET');
+      assert.ok(pushCalls[0].u.indexOf('select=id,version,payload') > -1);
+      var posts9 = pushCalls.filter(function (c) { return c.o.method === 'POST'; });
+      assert.strictEqual(posts9.length, 2, '逐列 insert');
+      posts9.forEach(function (c) {
+        assert.strictEqual(c.u, URL_OK + '/rest/v1/tw_book_pos_sync', '禁 on_conflict upsert');
+        assert.strictEqual(c.o.headers.Prefer, 'return=representation');
+        var row = JSON.parse(c.o.body);
+        assert.strictEqual(row.version, 1);
+        assert.strictEqual(row.device_id, 'counter-1');
+        assert.strictEqual(row.updated_at, '2026-12-18T00:00:00.000Z');
+      });
       assert.strictEqual(c3.status().lastSyncAt, '2026-12-18T00:00:00.000Z');
-      pass('pushSnapshot 成功與請求格式');
+      pass('pushSnapshot CAS 逐列 insert 與請求格式');
 
       // 10 push 斷線入列 → flush 成功清空；flush 再失敗 attempts+1 且停住
       var online = false;
       var c4 = createBackendClient({ url: URL_OK, anonKey: ANON, storage: createMemoryStorage(),
-        fetchImpl: async function () {
+        fetchImpl: async function (u, o) {
           if (!online) throw new Error('offline');
-          return { ok: true, status: 201 };
+          if (o.method === 'GET') return { ok: true, status: 200, json: async function () { return []; } };
+          return { ok: true, status: 201, json: async function () { return [JSON.parse(o.body)]; } };
         } });
       var rq = await c4.pushSnapshot({ twBookPosCatalogV1: '{}' });
       assert.strictEqual(rq.ok, false); assert.strictEqual(rq.queued, true);
@@ -910,14 +987,15 @@
         if (o.method === 'GET') return { ok: true, status: 200, json: async function () { return [
           { id: 'twBookPosCatalogV1', payload: { value: 'old' }, updated_at: '2026-12-18T01:00:00Z', device_id: 'd', version: 1 }
         ]; } };
-        return { ok: true, status: 201 };
+        return { ok: true, status: 200, json: async function () { return [{ id: 'twBookPosCatalogV1', version: 2 }]; } };
       } });
       var rs = await c6.sync({ twBookPosCatalogV1: 'new' },
         { localUpdatedAt: '2026-12-18T02:00:00Z', strategy: 'lww' });
       assert.strictEqual(rs.ok, true);
       assert.strictEqual(rs.store.twBookPosCatalogV1, 'new');
       assert.deepStrictEqual(rs.pushedKeys, ['twBookPosCatalogV1']);
-      assert.strictEqual(syncCalls.length, 2);
+      assert.strictEqual(syncCalls.length, 3, 'GET pull + GET 版本 + PATCH CAS');
+      assert.ok(syncCalls[2].indexOf('PATCH') === 0 && syncCalls[2].indexOf('version=eq.1') > -1, syncCalls[2]);
       // manual 衝突不 push
       var c7 = createBackendClient({ url: URL_OK, anonKey: ANON, fetchImpl: async function (u, o) {
         if (o.method === 'GET') return { ok: true, status: 200, json: async function () { return [
@@ -943,12 +1021,47 @@
       assert.strictEqual(c8.status().configured, true); // 預設設定已填
       var c9 = createBackendClient({ storage: createMemoryStorage(), requireAuth: true,
         accessToken: 'USER_TOKEN',
-        fetchImpl: async function (u, o) { authCalls.push(o); return { ok: true, status: 201 }; } });
+        fetchImpl: async function (u, o) {
+          authCalls.push(o);
+          if (o.method === 'GET') return { ok: true, status: 200, json: async function () { return []; } };
+          return { ok: true, status: 201, json: async function () { return [JSON.parse(o.body)]; } };
+        } });
       assert.strictEqual((await c9.pushSnapshot({ twBookPosCatalogV1: '{}', twBookPosSupabaseSessionV1: 'secret' })).ok, true);
-      assert.strictEqual(authCalls[0].headers.Authorization, 'Bearer USER_TOKEN');
-      assert.strictEqual(authCalls[0].headers.apikey, DEFAULT_CONFIG.anonKey);
-      assert.strictEqual(authCalls[0].body.indexOf('twBookPosSupabaseSessionV1'), -1);
+      var post14 = authCalls.filter(function (o) { return o.method === 'POST'; })[0];
+      assert.strictEqual(post14.headers.Authorization, 'Bearer USER_TOKEN');
+      assert.strictEqual(post14.headers.apikey, DEFAULT_CONFIG.anonKey);
+      assert.strictEqual(post14.body.indexOf('twBookPosSupabaseSessionV1'), -1);
       pass('requireAuth 未登入擋同步、Bearer access_token、session 不上傳');
+
+      // 15 NEXT20 A1 CAS：PATCH 0 列衝突清單不覆寫不入佇列；相同 payload 冪等；flush 衝突保留
+      var patch15 = [];
+      var c15 = createBackendClient({ url: URL_OK, anonKey: ANON, storage: createMemoryStorage(),
+        fetchImpl: async function (u, o) {
+          if (o.method === 'GET') return { ok: true, status: 200, json: async function () { return [
+            { id: 'twBookPosCatalogV1', version: 7, payload: { value: 'cloud' } },
+            { id: 'twBookPosSalesV1', version: 3, payload: { value: '[9]' } }
+          ]; } };
+          if (o.method === 'PATCH') { patch15.push(u); return { ok: true, status: 200, json: async function () { return []; } }; }
+          return { ok: true, status: 201, json: async function () { return [JSON.parse(o.body)]; } };
+        } });
+      var r15 = await c15.pushSnapshot({ twBookPosCatalogV1: 'local', twBookPosSalesV1: '[9]' });
+      assert.strictEqual(r15.ok, false);
+      assert.strictEqual(r15.conflict, true);
+      assert.deepStrictEqual(r15.conflicts, ['twBookPosCatalogV1']);
+      assert.deepStrictEqual(r15.unchanged, ['twBookPosSalesV1'], '相同 payload 冪等跳過');
+      assert.strictEqual(patch15.length, 1);
+      assert.ok(patch15[0].indexOf('version=eq.7') > -1, patch15[0]);
+      assert.strictEqual(c15.getQueue().length, 0, '衝突不入佇列（重送舊資料無用）');
+      var r15b = await c15.pushSnapshot({ twBookPosSalesV1: '[9]' });
+      assert.strictEqual(r15b.ok, true);
+      assert.deepStrictEqual(r15b.pushed, [], '冪等連跑變更 0');
+      c15.enqueue({ type: 'push', store: { twBookPosCatalogV1: 'local' }, attempts: 0 });
+      var rf15 = await c15.flushQueue();
+      assert.strictEqual(rf15.ok, false);
+      assert.strictEqual(rf15.conflict, true);
+      assert.deepStrictEqual(rf15.conflicts, ['twBookPosCatalogV1']);
+      assert.strictEqual(c15.getQueue().length, 1, 'flush 衝突保留離線佇列');
+      pass('CAS 0 列衝突清單/冪等變更0/flush 保留佇列');
 
       console.log('ALL PASS (' + n + ')');
     })().catch(function (e) { console.error('SELF-TEST FAILED:', e); process.exit(1); });
