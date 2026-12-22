@@ -263,12 +263,27 @@ function mountAdmin(doc, storage) {
   panel.id = 'panel-logistics'; panel.className = 'tab-panel card';
   if (!doc.getElementById('lgFloatAvoidStyle')) {
     const lgStyle = doc.createElement('style'); lgStyle.id = 'lgFloatAvoidStyle';
-    lgStyle.textContent = '#panel-logistics{box-sizing:border-box;padding-right:24px}'
+    /* NEXT18FIX2: 舊 padding-right:150px < 右欄浮動寬(52vw≈281px@540)且未避左欄(46vw)，必然遮擋。
+       改法：物流分頁啟用時(body.lg-logistics-active)縮小左右浮動欄寬/限高(不改 bottom 堆疊順序與 NEXT15 收合)，
+       面板左右 padding 讓出欄寬，窄寬再加 padding-bottom 讓表單可捲出浮動區。全部 !important + html body 高 specificity，
+       壓過 FLOAT-SYNC-FIX3 的 !important 寬度；style 掛 body 末端確保後載入。 */
+    const L = 'html body.lg-logistics-active>#autoSyncPanel,html body.lg-logistics-active>#impWiz-panel,'
+      + 'html body.lg-logistics-active>#rtStatusPanel,html body.lg-logistics-active>#backupPerfPanel';
+    const R = 'html body.lg-logistics-active>#sbSyncPanel,html body.lg-logistics-active>#twMsPanel';
+    lgStyle.textContent = '#panel-logistics{box-sizing:border-box;padding-right:150px !important;padding-left:24px !important}'
       + '#panel-logistics input,#panel-logistics select,#panel-logistics textarea{max-width:100%;box-sizing:border-box}'
       + '#panel-logistics #lgList>div{box-sizing:border-box;overflow-wrap:anywhere}'
-      + '@media(max-width:1100px){#panel-logistics{padding-right:170px}}'
-      + '@media(max-width:640px){#panel-logistics{padding-right:150px}#panel-logistics label{display:block;margin:6px 0}}';
-    (doc.head || doc.body).appendChild(lgStyle);
+      + L + '{width:190px !important;max-width:190px !important;opacity:.94}'
+      + R + '{width:240px !important;max-width:240px !important;opacity:.94}'
+      + '@media(max-width:1100px){#panel-logistics{padding-left:200px !important;padding-right:200px !important}'
+      + L + '{width:170px !important;max-width:170px !important}'
+      + R + '{width:170px !important;max-width:170px !important}}'
+      + '@media(max-width:640px){#panel-logistics{padding-left:16px !important;padding-right:16px !important;padding-bottom:300px !important}'
+      + '#panel-logistics label{display:block;margin:6px 0}'
+      + '#panel-logistics input,#panel-logistics select,#panel-logistics textarea{width:100%}'
+      + L + ',' + R + ',html body.lg-logistics-active>#realtimeBadge+div'
+      + '{width:36vw !important;max-width:36vw !important;max-height:52px !important;overflow:hidden !important;opacity:.92;font-size:11px !important}}';
+    (doc.body || doc.head).appendChild(lgStyle);
   }
   const reports = doc.getElementById('panel-reports');
   if (reports && reports.parentNode) reports.parentNode.insertBefore(panel, reports.nextSibling);
@@ -366,7 +381,12 @@ function mountAdmin(doc, storage) {
   tab.addEventListener('click', () => {
     doc.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
     doc.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-    tab.classList.add('active'); panel.classList.add('active'); render();
+    tab.classList.add('active'); panel.classList.add('active');
+    if (doc.body && doc.body.classList) doc.body.classList.add('lg-logistics-active');
+    render();
+  });
+  tabs.addEventListener('click', e => {
+    if (e.target !== tab && doc.body && doc.body.classList) doc.body.classList.remove('lg-logistics-active');
   });
   render();
   return { render, panel, tab };
