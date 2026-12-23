@@ -17212,5 +17212,26 @@ body{padding-bottom:180px !important}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bookFilter);else bookFilter();
 })();
 </script>
+
+<style>/* NEXT22-FIX6 admin 左下浮動收合：預設只留單一工具鈕，不疊住面板文字 */
+body:not(.n22-tools-open)>#autoSyncPanel,body:not(.n22-tools-open)>#impWiz-panel,body:not(.n22-tools-open)>#rtStatusPanel,body:not(.n22-tools-open)>#backupPerfPanel{display:none !important}
+#n22ToolsBtn{position:fixed;left:12px;bottom:12px;z-index:10020;width:auto !important;max-width:calc(100vw - 24px);padding:9px 14px;font-size:14px;border:0;border-radius:999px;background:#1e3a8a;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;white-space:nowrap}
+body.n22-overlay>#n22ToolsBtn{display:none !important}
+body{padding-bottom:96px !important}
+@media print{#n22ToolsBtn{display:none !important}body{padding-bottom:0 !important}}
+</style>
+<script>/* NEXT22-FIX6 admin 左下工具收合鈕 */
+(function(){
+ function boot(){
+  if(document.getElementById('n22ToolsBtn'))return;
+  var b=document.createElement('button');b.id='n22ToolsBtn';b.type='button';
+  b.textContent='🧰 同步/備份工具';b.setAttribute('aria-expanded','false');
+  b.onclick=function(){var open=document.body.classList.toggle('n22-tools-open');b.setAttribute('aria-expanded',String(open));b.textContent=open?'✕ 收合工具':'🧰 同步/備份工具';if(window.__floatGuard5)setTimeout(window.__floatGuard5,60);};
+  document.body.appendChild(b);
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+ setTimeout(boot,800);
+})();
+</script>
 </body>
 </html>
