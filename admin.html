@@ -17157,5 +17157,60 @@ html body>#realtimeBadge+div:not(.float-placed){bottom:104px !important;right:12
  html body>#realtimeBadge+div:not(.float-placed){left:12px !important;right:auto !important;bottom:104px !important}
 }
 </style>
+<style>/* NEXT22-FIX5 浮動堆疊修復：全屏最高、浮動鈕不全寬、面板限高、收合面板縮寬、mobile 避底部導覽 */
+html body>#tw-dash-overlay{z-index:10050 !important}
+body.n22-overlay>#sbSyncPanel,body.n22-overlay>#autoSyncPanel,body.n22-overlay>#rtStatusPanel,body.n22-overlay>#backupPerfPanel,body.n22-overlay>#impWiz-panel,body.n22-overlay>#realtimeBadge,body.n22-overlay>#twMsFloatBtn,body.n22-overlay>#tw-dash-fab,body.n22-overlay>#twMsPanel,body.n22-overlay>.linefab,body.n22-overlay>#lineFab,body.n22-overlay>#n15Fab,body:has(>#tw-dash-overlay)>#sbSyncPanel,body:has(>#tw-dash-overlay)>#autoSyncPanel,body:has(>#tw-dash-overlay)>#rtStatusPanel,body:has(>#tw-dash-overlay)>#backupPerfPanel,body:has(>#tw-dash-overlay)>#impWiz-panel,body:has(>#tw-dash-overlay)>#realtimeBadge,body:has(>#tw-dash-overlay)>#realtimeBadge+div,body:has(>#tw-dash-overlay)>#twMsFloatBtn,body:has(>#tw-dash-overlay)>#tw-dash-fab,body:has(>#tw-dash-overlay)>#twMsPanel,body:has(>#tw-dash-overlay)>.linefab,body:has(>#tw-dash-overlay)>#lineFab,body:has(>#tw-dash-overlay)>#n15Fab,body:has(>#tw-dash-overlay)>div:has(>#npShopAi){display:none !important}
+html body>#tw-dash-fab,html body>#twMsFloatBtn,html body>#n15Fab,html body>.linefab,html body>#lineFab,html body>button[data-ms-panel]{width:auto !important;max-width:calc(100vw - 24px) !important;flex:none !important;font-size:14px !important;padding:9px 14px !important;margin:0 !important;white-space:nowrap !important}
+html body>#sbSyncPanel,html body>#autoSyncPanel,html body>#rtStatusPanel,html body>#backupPerfPanel,html body>#impWiz-panel,html body>#twMsPanel{max-height:min(72vh,calc(100vh - 24px)) !important;max-height:min(72dvh,calc(100dvh - 24px)) !important;overflow-y:auto !important;overscroll-behavior:contain !important}
+html body>#rtStatusPanel,html body>#backupPerfPanel,html body>#impWiz-panel{width:auto !important;min-width:176px !important;max-width:min(320px,calc(100vw - 24px)) !important}
+html body>#autoSyncPanel{width:auto !important;min-width:150px !important}
+body{padding-bottom:180px !important}
+@media(max-width:640px){
+ body{padding-bottom:300px !important}
+ html body>#sbSyncPanel:not(.float-placed),html body>#autoSyncPanel:not(.float-placed){bottom:calc(84px + env(safe-area-inset-bottom,0px)) !important}
+ html body>#realtimeBadge:not(.float-placed){bottom:calc(132px + env(safe-area-inset-bottom,0px)) !important}
+ html body>#sbSyncPanel{width:min(240px,62vw) !important;max-width:62vw !important}
+ html body>#autoSyncPanel{max-width:44vw !important;min-width:0 !important}
+ html body>#rtStatusPanel,html body>#backupPerfPanel,html body>#impWiz-panel{min-width:0 !important;max-width:52vw !important}
+}
+@media print{body{padding-bottom:0 !important}}
+</style>
+<script>/* NEXT22-FIX5 兜底：浮動底邊不超視窗、body padding 依欄高、櫃檯書名過濾（不動掃碼 Enter） */
+(function(){
+ var IDS=['sbSyncPanel','autoSyncPanel','rtStatusPanel','backupPerfPanel','impWiz-panel','realtimeBadge','twMsFloatBtn','tw-dash-fab','twMsPanel','lineFab','n15Fab'];
+ function els(){var out=[];IDS.forEach(function(id){var e=document.getElementById(id);if(e)out.push(e)});var b=document.getElementById('realtimeBadge');if(b&&b.nextElementSibling)out.push(b.nextElementSibling);document.querySelectorAll('body>.linefab').forEach(function(e){out.push(e)});var a=document.getElementById('npShopAi');if(a&&a.parentElement)out.push(a.parentElement);return out}
+ function guard(){
+  var vh=window.innerHeight||document.documentElement.clientHeight,maxCol=0;if(document.body)document.body.classList.toggle('n22-overlay',!!document.getElementById('tw-dash-overlay'));
+  els().forEach(function(e){
+   var cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden')return;
+   var r=e.getBoundingClientRect();if(!r.height)return;
+   if(r.bottom>vh-8){var cur=parseFloat(cs.bottom)||12;e.style.setProperty('bottom',(cur+(r.bottom-(vh-8)))+'px','important');r=e.getBoundingClientRect()}
+   if(r.top<8){e.style.setProperty('max-height',Math.max(100,vh-24)+'px','important');e.style.setProperty('overflow-y','auto','important')}
+   var colH=(vh-r.top);if(colH>maxCol)maxCol=colH;
+  });
+  if(maxCol&&document.body)document.body.style.setProperty('padding-bottom',Math.min(420,Math.ceil(maxCol)+24)+'px','important');
+ }
+ var tick=false;function sched(){if(tick)return;tick=true;requestAnimationFrame(function(){tick=false;guard()})}
+ function boot(){guard();setTimeout(guard,400);setTimeout(guard,1500)}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+ window.addEventListener('resize',sched);document.addEventListener('click',function(){setTimeout(guard,60);setTimeout(guard,400)},true);
+ setInterval(guard,2500);window.__floatGuard5=guard;
+ /* 櫃檯：barcodeInput 為掃描欄（Enter 加入不動），另加書名即時過濾 */
+ function bookFilter(){
+  var grid=document.getElementById('demoProducts'),scan=document.getElementById('barcodeInput');
+  if(!grid||!scan||document.getElementById('bookNameFilter'))return;
+  scan.placeholder='掃描或輸入條碼（Enter 加入）';
+  var f=document.createElement('input');f.id='bookNameFilter';f.type='search';
+  f.placeholder='書名搜尋過濾（條碼請用上方掃描欄）';f.setAttribute('aria-label','書名搜尋過濾');
+  f.style.cssText='width:100%;box-sizing:border-box;padding:10px 12px;margin:10px 0;border:1px solid #ccc;border-radius:8px;font-size:15px';
+  grid.parentNode.insertBefore(f,grid);
+  f.addEventListener('input',function(){
+   var q=f.value.trim().toLowerCase();
+   grid.querySelectorAll('.product-card').forEach(function(c){c.style.display=(!q||c.textContent.toLowerCase().indexOf(q)>=0)?'':'none'});
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bookFilter);else bookFilter();
+})();
+</script>
 </body>
 </html>
