@@ -17233,5 +17233,23 @@ body{padding-bottom:96px !important}
  setTimeout(boot,800);
 })();
 </script>
+<!-- NEXT23 19團整合:窄版/a11y/console錯誤環/lazy (PM) -->
+<style id="n23-style">
+html,body{overflow-x:clip}
+:focus-visible{outline:3px solid #2563eb!important;outline-offset:2px}
+@media (max-width:430px){button,input,select,textarea{min-height:40px}img{max-width:100%;height:auto}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+<script>
+(function(){if(window.__n23)return;window.__n23=1;
+ function logErr(m){try{var k='twN23Errors',a=JSON.parse(localStorage.getItem(k)||'[]');a.push({t:Date.now(),m:String(m||'').slice(0,200),p:location.pathname});localStorage.setItem(k,JSON.stringify(a.slice(-20)))}catch(_){}}
+ window.addEventListener('error',function(e){logErr(e.message)});
+ window.addEventListener('unhandledrejection',function(e){logErr(e.reason&&e.reason.message||e.reason)});
+ function polish(){document.querySelectorAll('img:not([loading])').forEach(function(i){i.loading='lazy';i.decoding='async'});
+  document.querySelectorAll('button:not([aria-label])').forEach(function(b){var t=(b.textContent||'').trim();if(t&&t.length<=3)b.setAttribute('aria-label',t)});}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',polish);else polish();
+ setTimeout(polish,1200);
+})();
+</script>
 </body>
 </html>
