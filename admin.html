@@ -17377,5 +17377,81 @@ html.n24-font125{font-size:125%}html.n24-font150{font-size:150%}
  });
 })();
 </script>
+<!-- NEXT25 全團整合:模擬標記/斜線聚焦/草稿保存/CSV預覽/異動日誌/驗證助手 (PM) -->
+<style id="n25-style">
+#n25-sim{position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9997;background:#111;color:#fde68a;padding:2px 12px;border-radius:0 0 8px 8px;font-size:12px;pointer-events:none}
+#n25-panel{position:fixed;right:12px;bottom:calc(236px + env(safe-area-inset-bottom));z-index:9999;width:min(340px,calc(100vw - 24px));max-height:60vh;overflow:auto;box-sizing:border-box;overflow-wrap:anywhere;background:#fff;color:#111;border:1px solid #999;border-radius:12px;padding:12px;box-shadow:0 4px 24px rgba(0,0,0,.3);font-size:14px}
+#n25-panel[hidden]{display:none}
+#n25-panel button{min-height:40px;margin:3px;padding:6px 10px;cursor:pointer}
+#n25-panel input[type=text],#n25-panel input[type=number]{min-height:40px;box-sizing:border-box;max-width:100%}
+@media (max-width:430px){body{padding-bottom:calc(220px + env(safe-area-inset-bottom))}table{display:block;max-width:100%;overflow-x:auto}button{min-height:40px}}
+html.n24-font150 body{overflow-wrap:anywhere}
+@media print{#n25-sim,#n25-panel{display:none!important}}
+</style>
+<script>
+(function(){if(window.__n25)return;window.__n25=1;
+ if(/[?&]n25=0/.test(location.search))return;
+ function ready(f){document.readyState==='loading'?document.addEventListener('DOMContentLoaded',f):f()}
+ ready(function(){
+  var sim=document.createElement('div');sim.id='n25-sim';sim.textContent='模擬模式・未收款・未開立發票・不真送';document.body.appendChild(sim);
+  var panel=document.createElement('div');panel.id='n25-panel';panel.hidden=true;panel.setAttribute('role','dialog');panel.setAttribute('aria-label','NEXT25 工具');
+  panel.innerHTML='<strong>NEXT25 工具</strong><div>本機功能，不送出、不寫入正式資料</div>'
+   +'<div><button type="button" id="n25-verify">驗證助手</button><button type="button" id="n25-draft-clear">清草稿</button></div>'
+   +'<div><label>CSV預覽(不寫入) <input type="file" id="n25-csv" accept=".csv,text/csv"></label></div>'
+   +'<div><input type="text" id="n25-sku" placeholder="SKU/條碼" aria-label="SKU"><input type="number" id="n25-qty" placeholder="增減量" aria-label="增減量"><button type="button" id="n25-log-add">記異動日誌</button><button type="button" id="n25-log-export">匯出日誌</button></div>'
+   +'<div id="n25-out" aria-live="polite" style="white-space:pre-wrap;word-break:break-all"></div>';
+  document.body.appendChild(panel);
+  var out=panel.querySelector('#n25-out');
+  document.addEventListener('keydown',function(e){
+   if(e.key==='/'&&!e.isComposing){var t=document.activeElement;var tag=t&&t.tagName;
+    if(tag!=='INPUT'&&tag!=='TEXTAREA'&&tag!=='SELECT'){e.preventDefault();
+     var s=document.querySelector('input[type="search"],input[placeholder*="搜尋"],input[placeholder*="書名"],input[placeholder*="查詢"],input[type="text"]');
+     if(s){s.focus();if(s.select)s.select()}}}
+   if(e.key==='F4'){e.preventDefault();panel.hidden=!panel.hidden}});
+  var n24=document.getElementById('n24-btn');
+  if(n24){var b=document.createElement('button');b.type='button';b.textContent='NEXT25';b.setAttribute('aria-label','開啟 NEXT25 工具');
+   b.style.cssText='position:fixed;right:12px;bottom:calc(236px + env(safe-area-inset-bottom));z-index:9998;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid #999;background:#fff;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer';
+   b.onclick=function(){panel.hidden=!panel.hidden};document.body.appendChild(b)}
+  var draftKey='twN25Draft:'+location.pathname;
+  function saveDraft(){try{var d={};document.querySelectorAll('input[type="search"],input[type="text"],textarea').forEach(function(el,i){
+    if(el.id==='n25-sku')return;var k=el.id||('i'+i);if(el.value)d[k]=el.value});
+    localStorage.setItem(draftKey,JSON.stringify(d))}catch(_){}}
+  var saveT=null;
+  document.addEventListener('input',function(e){var t=e.target;
+   if(t&&t.type!=='password'&&(t.tagName==='TEXTAREA'||t.type==='text'||t.type==='search')){
+    clearTimeout(saveT);saveT=setTimeout(saveDraft,400)}});
+  try{var d=JSON.parse(localStorage.getItem(draftKey)||'{}');var restored=0;
+   document.querySelectorAll('input[type="search"],input[type="text"],textarea').forEach(function(el,i){
+    var k=el.id||('i'+i);if(d[k]&&!el.value){el.value=d[k];restored++}});
+   if(restored)out.textContent='已還原草稿 '+restored+' 欄（本機）'}catch(_){}
+  panel.querySelector('#n25-draft-clear').onclick=function(){try{localStorage.removeItem(draftKey)}catch(_){}out.textContent='草稿已清除（僅本機）'};
+  panel.querySelector('#n25-verify').onclick=function(){
+   var errs=0;try{errs=JSON.parse(localStorage.getItem('twN23Errors')||'[]').length}catch(_){}
+   var sw='none';try{if(navigator.serviceWorker&&navigator.serviceWorker.controller)sw='active'}catch(_){}
+   out.textContent='頁面:'+location.pathname+'\n視窗寬:'+window.innerWidth+'px'+(window.innerWidth<=430?'（窄版）':'')
+    +'\n字體:'+(document.documentElement.className||'100%')+'\n連線:'+(navigator.onLine?'online':'offline')
+    +'\n錯誤環:'+errs+'筆\nSW:'+sw+'\n水平溢出:'+(document.documentElement.scrollWidth>window.innerWidth?'有':'無')};
+  panel.querySelector('#n25-csv').onchange=function(ev){var f=ev.target.files&&ev.target.files[0];if(!f)return;if(f.size>5*1024*1024){out.textContent='CSV 超過 5MB，不預覽（防卡頓）';return}
+   var r=new FileReader();r.onload=function(){var text=String(r.result||'');
+    var lines=text.split(/\r?\n/).filter(function(l){return l.trim()});
+    if(!lines.length){out.textContent='CSV 空檔，未寫入';return}
+    var head=lines[0].split(',').length;var bad=[];
+    lines.forEach(function(l,i){if(l.split(',').length!==head)bad.push(i+1)});
+    out.textContent='CSV預覽（不寫入）\n表頭欄數:'+head+'\n資料列:'+(lines.length-1)+'\n欄數不一致列:'+(bad.length?bad.slice(0,10).join(','):'無')
+     +'\n首列:'+lines[0].slice(0,120)};
+   r.readAsText(f)};
+  function logs(){try{return JSON.parse(localStorage.getItem('twN25Log')||'[]')}catch(_){return[]}}
+  panel.querySelector('#n25-log-add').onclick=function(){
+   var sku=panel.querySelector('#n25-sku').value.trim();var qty=panel.querySelector('#n25-qty').value;
+   if(!sku||qty===''){out.textContent='請填 SKU 與增減量';return}
+   var arr=logs();arr.push({seq:arr.length+1,ts:new Date().toISOString(),sku:sku,qty:Number(qty),page:location.pathname});
+   try{localStorage.setItem('twN25Log',JSON.stringify(arr))}catch(_){}
+   out.textContent='異動日誌已追加第 '+arr.length+' 筆（本機 append-only，不改庫存）'};
+  panel.querySelector('#n25-log-export').onclick=function(){
+   var blob=new Blob([JSON.stringify(logs(),null,2)],{type:'application/json'});
+   var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='next25-stock-log.json';a.click();
+   setTimeout(function(){URL.revokeObjectURL(a.href)},1000);out.textContent='日誌已匯出（本機）'}});
+})();
+</script>
 </body>
 </html>
