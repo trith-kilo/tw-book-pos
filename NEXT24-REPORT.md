@@ -71,3 +71,6 @@ C團/QQ dps/軍師複審皆FAIL(閘門NO-GO;功能項PASS)。採納修:白名單
 regression PASS=30 FAIL=0,secret grep190檔乾淨,NEXT24 JS四頁syntax OK。未驗真Chrome/≤430/console/150%版面(無瀏覽器)。
 ## 待Jesus三項
 真庫存CSV、真雙裝置、電子發票定案。推版主代理,rollback 005725f/.bak-next24。
+
+## NEXT24 FIX1 真Chrome驗證後修正（2026-12-24）
+Pages已更新ec8593c，前台大字125%、後台健檢真Chrome PASS。發現工具按鈕被左下同步橫條遮擋，改右下bottom76px、面板right12px bottom124px並box-sizing/overflow-wrap。
