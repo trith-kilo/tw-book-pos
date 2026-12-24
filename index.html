@@ -523,6 +523,30 @@ body>div:has(>#npShopAi){right:calc(16px + var(--safe-r)) !important;bottom:calc
   .product-card .product-cover,.product-card .cover-fallback{width:96px;height:128px}
   .product-card .product-price{font-size:1.1rem}
 }
+
+/* NEXT24 視覺：浮動元素疊字/溢出檢查 375px 窄版與 1280px 桌面版 */
+@media (max-width: 375px) {
+  body { padding-bottom: calc(200px + var(--safe-b)) !important }
+  html { scroll-padding-bottom: calc(210px + var(--safe-b)) }
+  #sbSyncPanel { width: 88vw !important; max-width: 88vw !important; bottom: calc(20px + var(--safe-b)) !important }
+  #autoSyncPanel { max-width: 90vw !important; bottom: calc(20px + var(--safe-b)) !important }
+  #realtimeBadge { bottom: calc(16px + var(--safe-b)) !important; max-width: calc(100vw - 24px) !important }
+  #realtimeBadge+div { bottom: calc(56px + var(--safe-b)) !important; max-width: calc(100vw - 24px) !important }
+  .linefab, #lineFab, #twMsFloatBtn, body>button[data-ms-panel] { right: calc(10px + var(--safe-r)) !important; bottom: calc(96px + var(--safe-b)) !important; padding: 8px 12px !important; font-size: 13px !important }
+  body>div:has(>#npShopAi) { right: calc(10px + var(--safe-r)) !important; bottom: calc(156px + var(--safe-b)) !important; width: min(300px, calc(100vw - 20px)) !important; max-width: calc(100vw - 20px) !important; max-height: 34vh !important; max-height: 34dvh !important }
+  #tw-dash-fab { right: calc(10px + var(--safe-r)) !important; bottom: calc(142px + var(--safe-b)) !important }
+  #twMsPanel { bottom: calc(96px + var(--safe-b)) !important; max-height: calc(100vh - 110px) !important; max-height: calc(100dvh - 110px) !important }
+}
+@media (min-width: 1280px) {
+  #realtimeBadge { right: calc(320px + var(--safe-r)) !important; bottom: var(--safe-b) !important; max-width: calc(100vw - 680px) !important }
+  #realtimeBadge+div { right: calc(320px + var(--safe-r)) !important; bottom: calc(28px + var(--safe-b)) !important; max-width: 280px !important }
+  .linefab, #lineFab, #twMsFloatBtn, body>button[data-ms-panel] { right: calc(24px + var(--safe-r)) !important }
+  body>div:has(>#npShopAi) { right: calc(24px + var(--safe-r)) !important }
+  #tw-dash-fab { right: calc(24px + var(--safe-r)) !important }
+  #twMsPanel { right: calc(24px + var(--safe-r)) !important }
+  #sbSyncPanel { right: calc(24px + var(--safe-r)) !important }
+  #autoSyncPanel { left: calc(24px + var(--safe-l)) !important; right: auto !important }
+}
 </style></head>
 <body>
   <div class="container">
@@ -7609,6 +7633,77 @@ html,body{overflow-x:clip}
   document.querySelectorAll('button:not([aria-label])').forEach(function(b){var t=(b.textContent||'').trim();if(t&&t.length<=3)b.setAttribute('aria-label',t)});}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',polish);else polish();
  setTimeout(polish,1200);
+})();
+</script>
+
+<!-- NEXT24 全團整合:前台/後台新功能 工具面板/大字/F2聚焦/離線/健檢/診斷匯出 (PM) -->
+<style id="n24-style">
+body{padding-bottom:env(safe-area-inset-bottom)}
+@media (max-width:430px){input,select,textarea{font-size:16px}table{max-width:100%}}
+@media print{@page{margin:12mm}#n24-btn,#n24-panel,#n24-off{display:none!important}}
+#n24-btn{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:9998;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid #999;background:#fff;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer}
+#n24-panel{position:fixed;left:12px;bottom:calc(60px + env(safe-area-inset-bottom));z-index:9999;width:min(320px,calc(100vw - 24px));background:#fff;color:#111;border:1px solid #999;border-radius:12px;padding:12px;box-shadow:0 4px 24px rgba(0,0,0,.3);font-size:14px}
+#n24-panel[hidden]{display:none}
+#n24-panel button{min-height:40px;margin:3px;padding:6px 10px;cursor:pointer}
+#n24-off{position:fixed;top:0;left:0;right:0;z-index:9999;background:#fef3c7;color:#92400e;text-align:center;padding:8px;font-size:14px}
+#n24-off[hidden]{display:none}
+html.n24-font125{font-size:125%}html.n24-font150{font-size:150%}
+</style>
+<script>
+(function(){if(window.__n24)return;window.__n24=1;
+ if(/[?&]n24=0/.test(location.search))return;
+ try{if(/[?&]n24=1/.test(location.search))localStorage.removeItem('twN24Off');
+ if(localStorage.getItem('twN24Off')==='1')return;}catch(_){}
+ function ready(f){document.readyState==='loading'?document.addEventListener('DOMContentLoaded',f):f()}
+ ready(function(){
+  var font=100;try{font=+localStorage.getItem('twN24Font')||100}catch(_){}
+  function applyFont(){document.documentElement.classList.remove('n24-font125','n24-font150');
+   if(font===125)document.documentElement.classList.add('n24-font125');
+   if(font===150)document.documentElement.classList.add('n24-font150');
+   try{localStorage.setItem('twN24Font',font)}catch(_){}}
+  applyFont();
+  var off=document.createElement('div');off.id='n24-off';off.setAttribute('role','status');off.setAttribute('aria-live','polite');
+  off.textContent='離線：本機模式・未送出';off.hidden=navigator.onLine;document.body.appendChild(off);
+  function net(){off.hidden=navigator.onLine}
+  window.addEventListener('online',net);window.addEventListener('offline',net);
+  var btn=document.createElement('button');btn.id='n24-btn';btn.type='button';btn.textContent='⚙ 工具';
+  btn.setAttribute('aria-label','開啟 NEXT24 工具面板');btn.setAttribute('aria-expanded','false');
+  var panel=document.createElement('div');panel.id='n24-panel';panel.hidden=true;panel.setAttribute('role','dialog');panel.setAttribute('aria-label','NEXT24 工具面板');
+  panel.innerHTML='<strong>NEXT24 工具</strong><div>測試營運・本機功能，不送出資料</div>'
+   +'<div>大字：<button type="button" data-f="100">100%</button><button type="button" data-f="125">125%</button><button type="button" data-f="150">150%</button></div>'
+   +'<div><button type="button" id="n24-search">聚焦搜尋 (F2)</button><button type="button" id="n24-health">本機健檢</button></div>'
+   +'<div><button type="button" id="n24-export">匯出診斷</button><button type="button" id="n24-clear">清錯誤環</button></div>'
+   +'<div><button type="button" id="n24-disable">停用工具面板</button></div>'
+   +'<div id="n24-out" aria-live="polite" style="white-space:pre-wrap;word-break:break-all"></div>';
+  document.body.appendChild(btn);document.body.appendChild(panel);
+  var out=panel.querySelector('#n24-out');
+  btn.onclick=function(){panel.hidden=!panel.hidden;btn.setAttribute('aria-expanded',String(!panel.hidden))};
+  document.addEventListener('keydown',function(e){
+   if(e.key==='Escape'&&!panel.hidden){panel.hidden=true;btn.setAttribute('aria-expanded','false');btn.focus()}
+   if(e.key==='F2'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){e.preventDefault();focusSearch()}});
+  function focusSearch(){var s=document.querySelector('input[type="search"],input[placeholder*="搜尋"],input[placeholder*="書名"],input[placeholder*="查詢"],input[type="text"]');
+   if(s){s.focus();if(s.select)s.select();out.textContent='已聚焦搜尋框'}else out.textContent='此頁找不到搜尋框'}
+  panel.querySelectorAll('[data-f]').forEach(function(b){b.onclick=function(){font=+b.dataset.f;applyFont();out.textContent='字體 '+font+'%'}});
+  panel.querySelector('#n24-search').onclick=focusSearch;
+  function errors(){try{return JSON.parse(localStorage.getItem('twN23Errors')||'[]')}catch(_){return[]}}
+  panel.querySelector('#n24-health').onclick=function(){
+   var keys=0;try{keys=localStorage.length}catch(_){}
+   out.textContent='健檢\n頁面:'+location.pathname+'\n連線:'+(navigator.onLine?'online':'offline')
+    +'\nlocalStorage鍵數:'+keys+'\n錯誤環:'+errors().length+' 筆'
+    +'\nSW:'+((navigator.serviceWorker&&navigator.serviceWorker.controller)?'active':'none')
+    +'\n字體:'+font+'%'};
+  panel.querySelector('#n24-export').onclick=function(){if(!confirm('匯出診斷 JSON？不含 secret 與儲存值。'))return;
+   var data={page:location.pathname,time:new Date().toISOString(),online:navigator.onLine,
+    font:font,errorCount:errors().length,errors:errors().map(function(e){return{t:e.t,p:e.p,m:String(e.m||'').slice(0,120)}}),
+    note:'diagnostic only, no secrets, no storage values'};
+   var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+   a.download='next24-diagnostic.json';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
+   out.textContent='診斷已匯出（不含 secret 與儲存值）'};
+  panel.querySelector('#n24-clear').onclick=function(){try{localStorage.removeItem('twN23Errors')}catch(_){}out.textContent='錯誤環已清除（僅本機）'};
+  panel.querySelector('#n24-disable').onclick=function(){try{localStorage.setItem('twN24Off','1')}catch(_){}
+   panel.hidden=true;btn.remove();off.remove();};
+  document.querySelectorAll('a[target="_blank"]:not([rel])').forEach(function(a){a.rel='noopener noreferrer'});
+ });
 })();
 </script>
 </body>
