@@ -74,3 +74,4 @@ regression PASS=30 FAIL=0,secret grep190檔乾淨,NEXT24 JS四頁syntax OK。未
 
 ## NEXT24 FIX1 真Chrome驗證後修正（2026-12-24）
 Pages已更新ec8593c，前台大字125%、後台健檢真Chrome PASS。發現工具按鈕被左下同步橫條遮擋，改右下bottom76px、面板right12px bottom124px並box-sizing/overflow-wrap。
+FIX1複驗:按鈕右下仍被多店/權限與即時同步遮擋，FIX2上移bottom188px/面板236px。
