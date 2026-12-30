@@ -17410,7 +17410,7 @@ html.n24-font150 body{overflow-wrap:anywhere}
    if(e.key==='F4'){e.preventDefault();panel.hidden=!panel.hidden}});
   var n24=document.getElementById('n24-btn');
   if(n24){var b=document.createElement('button');b.type='button';b.textContent='NEXT25';b.setAttribute('aria-label','開啟 NEXT25 工具');
-   b.style.cssText='position:fixed;right:12px;bottom:calc(236px + env(safe-area-inset-bottom));z-index:9998;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid #999;background:#fff;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer';
+   b.style.cssText='width:auto;position:fixed;right:12px;bottom:calc(236px + env(safe-area-inset-bottom));z-index:9998;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid #999;background:#fff;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer';
    b.onclick=function(){panel.hidden=!panel.hidden};document.body.appendChild(b)}
   var draftKey='twN25Draft:'+location.pathname;
   function saveDraft(){try{var d={};document.querySelectorAll('input[type="search"],input[type="text"],textarea').forEach(function(el,i){
@@ -17479,7 +17479,7 @@ html.n24-font150 body{overflow-wrap:anywhere}
  document.body.appendChild(panel);
  var out=panel.querySelector('#n26-out'),status=panel.querySelector('#n26-status');
  var btn=document.createElement('button');btn.type='button';btn.id='n26-btn';btn.textContent='NEXT26';btn.setAttribute('aria-label','開啟 NEXT26 工具');
- btn.style.cssText='position:fixed;right:12px;bottom:calc(288px + env(safe-area-inset-bottom));z-index:9998;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid #999;background:#fff;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer';
+ btn.style.cssText='width:auto;position:fixed;right:12px;bottom:calc(288px + env(safe-area-inset-bottom));z-index:9998;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid #999;background:#fff;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer';
  btn.onclick=function(){panel.hidden=!panel.hidden;refresh()};document.body.appendChild(btn);
  function snap(){try{return JSON.parse(localStorage.getItem(snapKey)||'null')}catch(_){return null}}
  function refresh(){var s=snap();var age=s?Math.round((Date.now()-s.ts)/60000):null;
