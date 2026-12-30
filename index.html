@@ -7782,5 +7782,125 @@ html.n24-font150 body{overflow-wrap:anywhere}
    setTimeout(function(){URL.revokeObjectURL(a.href)},1000);out.textContent='日誌已匯出（本機）'}});
 })();
 </script>
+<!-- NEXT26 全團整合:離線快照唯讀/鍵盤導航/CSV差異預覽不寫半筆/低庫存徽章/報表CSV匯出 (PM) -->
+<style id="n26-style">
+#n26-panel{position:fixed;right:12px;bottom:calc(288px + env(safe-area-inset-bottom));z-index:9999;width:min(360px,calc(100vw - 24px));max-height:62vh;overflow:auto;box-sizing:border-box;overflow-wrap:anywhere;background:#fff;color:#111;border:1px solid #999;border-radius:12px;padding:12px;box-shadow:0 4px 24px rgba(0,0,0,.3);font-size:14px}
+#n26-panel[hidden]{display:none}
+#n26-panel button{min-height:40px;margin:3px;padding:6px 10px;cursor:pointer}
+#n26-panel input{min-height:40px;box-sizing:border-box;max-width:100%}
+.n26-hl{outline:3px solid #f59e0b!important;outline-offset:2px}
+.n26-badge{display:inline-block;background:#dc2626;color:#fff;border-radius:999px;padding:0 8px;font-size:12px;margin-left:6px;vertical-align:middle}
+@media print{#n26-panel,#n26-btn{display:none!important}}
+</style>
+<script>
+(function(){if(window.__n26)return;window.__n26=1;
+ if(/[?&]n26=0/.test(location.search))return;
+ var TTL=30*60*1000, snapKey='twN26Snap:'+location.pathname;
+ var panel=document.createElement('div');panel.id='n26-panel';panel.hidden=true;panel.setAttribute('role','dialog');panel.setAttribute('aria-label','NEXT26 工具');
+ panel.innerHTML='<strong>NEXT26 工具</strong><div>本機唯讀/預覽，不寫入正式資料、不真送</div>'
+  +'<div id="n26-status" aria-live="polite"></div>'
+  +'<div><button type="button" id="n26-snap-save">存離線快照</button><button type="button" id="n26-snap-view">看快照(唯讀)</button><button type="button" id="n26-snap-clear">清快照</button></div>'
+  +'<div><label>CSV差異預覽(不寫入) <input type="file" id="n26-csv" accept=".csv,text/csv"></label></div>'
+  +'<div><label>低庫存閾值 <input type="number" id="n26-th" min="0" value="10" style="width:70px"></label><button type="button" id="n26-low">掃描低庫存徽章</button></div>'
+  +'<div><button type="button" id="n26-export">匯出報表CSV</button></div>'
+  +'<div>鍵盤：/ 聚焦搜尋、↑↓/j/k 選、Enter 開、Esc 清、F6 開關本面板</div>'
+  +'<div id="n26-out" aria-live="polite" style="white-space:pre-wrap;word-break:break-all"></div>';
+ document.body.appendChild(panel);
+ var out=panel.querySelector('#n26-out'),status=panel.querySelector('#n26-status');
+ var btn=document.createElement('button');btn.type='button';btn.id='n26-btn';btn.textContent='NEXT26';btn.setAttribute('aria-label','開啟 NEXT26 工具');
+ btn.style.cssText='position:fixed;right:12px;bottom:calc(288px + env(safe-area-inset-bottom));z-index:9998;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid #999;background:#fff;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer';
+ btn.onclick=function(){panel.hidden=!panel.hidden;refresh()};document.body.appendChild(btn);
+ function snap(){try{return JSON.parse(localStorage.getItem(snapKey)||'null')}catch(_){return null}}
+ function refresh(){var s=snap();var age=s?Math.round((Date.now()-s.ts)/60000):null;
+  status.textContent='頁面:'+location.pathname+' 連線:'+(navigator.onLine?'online':'offline 唯讀')
+   +(s?(' 快照:'+new Date(s.ts).toLocaleTimeString()+'（'+age+'分前'+(Date.now()-s.ts>TTL?'，已過期':'')+'，'+s.items.length+'項）'):' 快照:無');}
+ window.addEventListener('online',refresh);window.addEventListener('offline',refresh);
+ document.addEventListener('visibilitychange',function(){if(!document.hidden)refresh()});
+ function collect(){var seen={},items=[];
+  document.querySelectorAll('table tbody tr,[data-sku],[data-isbn],.book-card,.product-card,.card').forEach(function(el){
+   var t=(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim().slice(0,160);
+   if(t&&!seen[t]){seen[t]=1;items.push(t)}});
+  return items.slice(0,200)}
+ panel.querySelector('#n26-snap-save').onclick=function(){var items=collect();
+  try{localStorage.setItem(snapKey,JSON.stringify({v:26,ts:Date.now(),page:location.pathname,items:items}));
+   out.textContent='快照已存 '+items.length+' 項（本機唯讀，30分後標過期）'}
+  catch(e){out.textContent='快照存失敗（容量不足），已降級唯讀不寫入：'+e.name}refresh()};
+ panel.querySelector('#n26-snap-view').onclick=function(){var s=snap();
+  if(!s){out.textContent='無快照，先按存離線快照';return}
+  out.textContent='快照唯讀 '+new Date(s.ts).toLocaleString()+(Date.now()-s.ts>TTL?'（已過期）':'')
+   +'\n'+(s.items.slice(0,30).join('\n')||'（空）')+(s.items.length>30?'\n…共'+s.items.length+'項':'')};
+ panel.querySelector('#n26-snap-clear').onclick=function(){try{localStorage.removeItem(snapKey)}catch(_){}out.textContent='快照已清（僅本機）';refresh()};
+ function parseCSV(text){text=text.replace(/^\ufeff/,'');var rows=[],row=[],cur='',q=false;
+  for(var i=0;i<text.length;i++){var c=text[i];
+   if(q){if(c=='"'){if(text[i+1]=='"'){cur+='"';i++}else q=false}else cur+=c}
+   else if(c=='"')q=true;
+   else if(c==','){row.push(cur);cur=''}
+   else if(c=='\n'||c=='\r'){if(c=='\r'&&text[i+1]=='\n')i++;row.push(cur);cur='';if(row.join('').trim())rows.push(row);row=[]}
+   else cur+=c}
+  row.push(cur);if(row.join('').trim())rows.push(row);return rows}
+ panel.querySelector('#n26-csv').onchange=function(ev){var f=ev.target.files&&ev.target.files[0];if(!f)return;
+  if(f.size>2*1024*1024){out.textContent='CSV 超過 2MB，拒絕預覽（防卡頓）';return}
+  var r=new FileReader();r.onload=function(){var rows=parseCSV(String(r.result||''));
+   if(rows.length<2){out.textContent='CSV 無資料列，未寫入';return}
+   if(rows.length-1>5000){out.textContent='CSV 超過 5000 列，拒絕預覽';return}
+   var head=rows[0].map(function(h){return h.trim().toLowerCase()});
+   var si=head.findIndex(function(h){return /sku|isbn|barcode|條碼|書號/.test(h)});
+   if(si<0)si=0;
+   var s=snap(),known={};if(s)s.items.forEach(function(t){known[t]=1});
+   var add=0,mod=0,err=[],seenSku={};
+   rows.slice(1).forEach(function(row,i){var ln=i+2;
+    if(row.length!==head.length){err.push(ln+':欄數錯');return}
+    var sku=(row[si]||'').trim();
+    if(!sku){err.push(ln+':空SKU');return}
+    if(seenSku[sku]){err.push(ln+':重複SKU');return}
+    seenSku[sku]=1;
+    var hit=s&&s.items.some(function(t){return t.indexOf(sku)>=0});
+    if(hit)mod++;else add++});
+   out.textContent='CSV差異預覽（不寫半筆，未寫入任何資料）\n新增:'+add+' 修改(快照已有):'+mod
+    +' 錯誤:'+err.length+(err.length?'\n'+err.slice(0,10).join('、'):'')
+    +'\n表頭:'+rows[0].join(',').slice(0,120)};
+  r.readAsText(f)};
+ panel.querySelector('#n26-low').onclick=function(){var th=Number(panel.querySelector('#n26-th').value||10);
+  try{localStorage.setItem('twN26Th',String(th))}catch(_){}
+  document.querySelectorAll('.n26-badge').forEach(function(b){b.remove()});
+  var n=0;document.querySelectorAll('table tbody tr,.book-card,.product-card,.card,li').forEach(function(el){
+   var m=(el.innerText||'').match(/(?:庫存|stock|qty)[^\d-]{0,6}(-?\d+)/i);
+   if(m&&Number(m[1])<=th){var b=document.createElement('span');b.className='n26-badge';
+    b.textContent='低庫存 '+m[1];el.appendChild(b);n++}});
+  out.textContent='低庫存掃描完成：閾值 '+th+'，標記 '+n+' 處（僅顯示，不改庫存）'};
+ try{var th0=localStorage.getItem('twN26Th');if(th0)panel.querySelector('#n26-th').value=th0}catch(_){}
+ function esc(v){v=String(v==null?'':v);if(/^\s*[=+\-@\t\r]/.test(v))v="'"+v;
+  return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+ panel.querySelector('#n26-export').onclick=function(){var s=snap();
+  var rows=s?s.items.map(function(t,i){return [i+1,t]}):collect().map(function(t,i){return [i+1,t]});
+  var csv='\ufeff序號,項目\n'+rows.map(function(r){return r.map(esc).join(',')}).join('\r\n');
+  var blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='next26-report-'+location.pathname.split('/').pop().replace('.html','')+'.csv';a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
+  out.textContent='報表CSV已匯出 '+rows.length+' 列（UTF-8 BOM，公式跳脫，本機下載）'};
+ var hl=null;
+ function navItems(){return Array.prototype.filter.call(
+  document.querySelectorAll('table tbody tr,a[href],button,[tabindex]'),function(el){
+   return el.offsetParent!==null&&el.id!=='n26-btn'&&!panel.contains(el)})}
+ function move(d){var items=navItems();if(!items.length)return;
+  var i=hl?items.indexOf(hl):-1;i=(i+d+items.length)%items.length;
+  if(hl)hl.classList.remove('n26-hl');hl=items[i];hl.classList.add('n26-hl');
+  if(hl.scrollIntoView)hl.scrollIntoView({block:'nearest'});
+  var s=document.querySelector('input[type="search"],input[placeholder*="搜尋"]');
+  if(s&&hl.id)s.setAttribute('aria-activedescendant',hl.id)}
+ document.addEventListener('keydown',function(e){
+  if(e.key==='F6'){e.preventDefault();panel.hidden=!panel.hidden;refresh();return}
+  if(e.isComposing)return;
+  var t=document.activeElement,tag=t&&t.tagName,typing=(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT');
+  if(e.key==='Escape'&&typing){t.value='';t.dispatchEvent(new Event('input',{bubbles:true}));if(hl)hl.classList.remove('n26-hl');hl=null;return}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){if(typing&&t.type!=='search'&&!/搜尋|書名|查詢/.test(t.placeholder||''))return;
+   e.preventDefault();move(e.key==='ArrowDown'?1:-1);return}
+  if(!typing&&(e.key==='j'||e.key==='k')){move(e.key==='j'?1:-1);return}
+  if(e.key==='Enter'&&hl&&!typing){var a=hl.querySelector?hl.querySelector('a,button'):null;
+   (a||hl).click&& (a||hl).click()}});
+ refresh();
+})();
+</script>
 </body>
 </html>
