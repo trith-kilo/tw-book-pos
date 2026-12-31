@@ -5449,4 +5449,44 @@ html.n24-font150 body{overflow-wrap:anywhere}
  refresh();
 })();
 </script>
+<!-- NEXT27 全團整合:盤點會話/日結對帳/備份健檢/ISBN品質/盤點CSV匯入 (PM) -->
+<style id="n27-style">
+#n27-btn{position:fixed;left:12px;bottom:calc(124px + env(safe-area-inset-bottom));z-index:9999;width:auto;min-height:40px;padding:6px 12px;border-radius:999px;cursor:pointer}
+#n27-panel{position:fixed;left:12px;bottom:calc(172px + env(safe-area-inset-bottom));z-index:9999;width:min(370px,calc(100vw - 24px));max-height:64vh;overflow:auto;box-sizing:border-box;overflow-wrap:anywhere;background:#fff;color:#111;border:1px solid #999;border-radius:12px;padding:12px;box-shadow:0 4px 24px rgba(0,0,0,.3);font-size:14px}
+#n27-panel[hidden]{display:none}
+#n27-panel button{width:auto;min-height:40px;margin:3px;padding:6px 10px;cursor:pointer}
+#n27-panel input,#n27-panel textarea{width:100%;min-height:40px;box-sizing:border-box;margin:2px 0}
+#n27-panel table{border-collapse:collapse;width:100%}#n27-panel td,#n27-panel th{border:1px solid #ccc;padding:3px}
+@media print{#n27-panel,#n27-btn{display:none!important}}
+</style>
+<script>
+(function(){'use strict';if(window.__n27)return;window.__n27=1;if(/[?&]n27=0/.test(location.search))return;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function load(){try{return JSON.parse(localStorage.getItem('n27-stocktake')||'[]')}catch(e){return[]}}
+function save(a){try{localStorage.setItem('n27-stocktake',JSON.stringify(a.slice(0,500)))}catch(e){}}
+function isbnOk(s){s=s.replace(/-/g,'');if(!/^97[89]\d{10}$/.test(s))return false;var t=0;for(var i=0;i<13;i++)t+=+s[i]*(i%2?3:1);return t%10===0}
+function parseCSV(text){var rows=[],row=[],cur='',q=false,i,c;for(i=0;i<text.length;i++){c=text[i];if(q){if(c=='"'){if(text[i+1]=='"'){cur+='"';i++}else q=false}else cur+=c}else if(c=='"')q=true;else if(c==','){row.push(cur);cur=''}else if(c=='\n'||c=='\r'){if(c=='\r'&&text[i+1]=='\n')i++;row.push(cur);rows.push(row);row=[];cur=''}else cur+=c}if(cur||row.length){row.push(cur);rows.push(row)}return rows}
+window.__n27test={isbnOk:isbnOk,parseCSV:parseCSV};
+var btn=document.createElement('button');btn.id='n27-btn';btn.textContent='盤點對帳';
+var p=document.createElement('div');p.id='n27-panel';p.hidden=true;
+p.innerHTML='<b>NEXT27 盤點/對帳/健檢</b> <span>(模擬/唯讀不寫庫存)</span>'+
+'<h4>盤點會話</h4><input id="n27-sku" placeholder="SKU/ISBN"><input id="n27-exp" type="number" placeholder="帳面數量"><input id="n27-cnt" type="number" placeholder="實盤數量">'+
+'<button id="n27-add">加入盤點</button><button id="n27-clear">清除會話</button><button id="n27-export">匯出盤點CSV</button><div id="n27-list"></div>'+
+'<h4>盤點CSV匯入預覽</h4><textarea id="n27-csv" rows="3" placeholder="sku,count 每行一筆"></textarea><button id="n27-imp">預覽匯入(不寫庫)</button><div id="n27-impout"></div>'+
+'<h4>日結對帳</h4><input id="n27-expect" type="number" placeholder="應收總額"><input id="n27-cash" type="number" placeholder="現金"><input id="n27-card" type="number" placeholder="刷卡"><input id="n27-trans" type="number" placeholder="轉帳"><button id="n27-recon">對帳</button><div id="n27-reconout"></div>'+
+'<h4>備份健檢 / ISBN品質</h4><button id="n27-health">備份健檢</button><button id="n27-isbn">掃描ISBN品質</button><div id="n27-hout"></div>';
+document.body.appendChild(btn);document.body.appendChild(p);
+function $(id){return p.querySelector('#'+id)}
+function render(){var a=load(),tot=0;var h='<table><tr><th>SKU</th><th>帳面</th><th>實盤</th><th>差異</th></tr>';a.forEach(function(r){var d=r.cnt-r.exp;tot+=d;h+='<tr><td>'+esc(r.sku)+'</td><td>'+r.exp+'</td><td>'+r.cnt+'</td><td>'+d+'</td></tr>'});h+='</table>共'+a.length+'筆 總差異 '+tot;$('n27-list').innerHTML=a.length?h:'尚無盤點紀錄'}
+btn.onclick=function(){p.hidden=!p.hidden;if(!p.hidden)render()};
+document.addEventListener('keydown',function(e){if(e.key==='F7'){e.preventDefault();btn.onclick()}});
+$('n27-add').onclick=function(){var sku=$('n27-sku').value.trim(),exp=parseInt($('n27-exp').value,10),cnt=parseInt($('n27-cnt').value,10);if(!sku||isNaN(exp)||isNaN(cnt)||exp<0||cnt<0){$('n27-list').textContent='請填SKU與非負整數數量';return}var a=load();a.push({sku:sku.slice(0,64),exp:exp,cnt:cnt,ts:Date.now()});save(a);render()};
+$('n27-clear').onclick=function(){save([]);render()};
+$('n27-export').onclick=function(){var a=load();var csv='\ufeffsku,expected,counted,variance\n'+a.map(function(r){return '"'+String(r.sku).replace(/"/g,'""')+'",'+r.exp+','+r.cnt+','+(r.cnt-r.exp)}).join('\n');var u=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));var l=document.createElement('a');l.href=u;l.download='stocktake-n27.csv';l.click();setTimeout(function(){URL.revokeObjectURL(u)},1000)};
+$('n27-imp').onclick=function(){var t=$('n27-csv').value;if(t.length>200000){$('n27-impout').textContent='超過200KB上限';return}var rows=parseCSV(t),map={},errs=[];rows.forEach(function(r,i){if(!r.length||!r[0].trim())return;if(i===0&&/sku/i.test(r[0]))return;var n=parseInt(r[1],10);if(r.length<2||isNaN(n)||n<0){errs.push('第'+(i+1)+'行錯誤');return}var k=r[0].trim();map[k]=(map[k]||0)+n});var keys=Object.keys(map);$('n27-impout').innerHTML='預覽 '+keys.length+' 個SKU 合計 '+keys.reduce(function(s,k){return s+map[k]},0)+' 本'+(errs.length?'；錯誤:'+esc(errs.slice(0,10).join(',')):'')+'（未寫入庫存）'};
+$('n27-recon').onclick=function(){function v(id){return parseFloat($(id).value)||0}var exp=v('n27-expect'),sum=v('n27-cash')+v('n27-card')+v('n27-trans'),d=Math.round((sum-exp)*100)/100;$('n27-reconout').textContent='實收 '+sum+' 應收 '+exp+' 差額 '+d+(d===0?' ✓平帳':Math.abs(d)<=1?'（容差1元內）':' ⚠不平，請查')};
+$('n27-health').onclick=function(){var n=0,bytes=0,big=[];try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i),val=localStorage.getItem(k)||'';n++;bytes+=k.length+val.length;big.push([k,val.length])}}catch(e){}big.sort(function(a,b){return b[1]-a[1]});var age='無n26快照';try{var s=JSON.parse(localStorage.getItem('n26-snapshot')||'null');if(s&&s.ts)age=Math.round((Date.now()-s.ts)/60000)+'分鐘前'}catch(e){}$('n27-hout').innerHTML='localStorage '+n+'鍵 約'+Math.round(bytes/1024)+'KB'+(bytes>4*1024*1024?' ⚠超過4MB':'')+'<br>最大:'+esc(big.slice(0,3).map(function(x){return x[0]+'('+Math.round(x[1]/1024)+'KB)'}).join(', '))+'<br>離線快照:'+esc(age)};
+$('n27-isbn').onclick=function(){var text=document.body.innerText||'';var m=text.match(/97[89][-\d]{10,16}/g)||[];var seen={},dup=0,bad=0;m.forEach(function(x){var k=x.replace(/-/g,'');if(seen[k])dup++;seen[k]=1;if(!isbnOk(x))bad++});$('n27-hout').textContent='頁面ISBN候選 '+m.length+' 唯一 '+Object.keys(seen).length+' 重複 '+dup+' 檢查碼錯誤 '+bad};
+})();
+</script>
 </body></html>
